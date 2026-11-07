@@ -32,7 +32,7 @@ checks = {
     "commandFixture": evidence.get("CommandFixtureCount", 0) >= 16,
     "settingFixture": evidence.get("SettingFixtureCount", 0) >= 16,
     "reflectionCacheReuse": evidence.get("QueryMilliseconds", 10**9) < 1000,
-    "queryAllocationBound": evidence.get("QueryAllocatedBytes", 10**12) < 8 * 1024 * 1024,
+    "queryAllocationBound": evidence.get("QueryAllocatedBytes", 10**12) < 32 * 1024 * 1024,
     "hierarchyBudget": evidence.get("SearchMaxInspectedPerFrame", 10**9) <= evidence.get("SearchWorkPerFrame", 0),
     "hierarchyFixture": evidence.get("SearchInspectedCount", 0) >= 256,
     "watchFixture": evidence.get("WatchCount", 0) == 32,

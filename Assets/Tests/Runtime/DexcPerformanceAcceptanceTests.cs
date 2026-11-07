@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using Dexc;
 using NUnit.Framework;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
@@ -30,6 +31,30 @@ namespace DexcDebugger.Tests
 			if (m_HierarchyRoot != null)
 				UnityEngine.Object.DestroyImmediate(m_HierarchyRoot);
 			DebuggerRuntime.ResetForTests();
+		}
+
+		/// <summary>
+		/// Runs <paramref name="body"/> alone in a frame and reports what that frame allocated, along with whatever else the
+		/// frame did. GC.GetAllocatedBytesForCurrentThread is no use here: it stays at zero in the Editor.
+		/// </summary>
+		private static IEnumerator MeasureAllocation(Action body, Action<long> report)
+		{
+			using (var recorder = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame"))
+			{
+				yield return null;
+				body();
+				yield return null;
+				report(recorder.LastValue);
+			}
+		}
+
+		[UnityTest]
+		public IEnumerator AllocationMeasurementSeesAKnownAllocation()
+		{
+			const int Size = 4 * 1024 * 1024;
+			var allocated = 0L;
+			yield return MeasureAllocation(() => GC.KeepAlive(new byte[Size]), bytes => allocated = bytes);
+			Assert.That(allocated, Is.GreaterThanOrEqualTo(Size));
 		}
 
 #if DEXC_DEBUGGER
@@ -73,16 +98,20 @@ namespace DexcDebugger.Tests
 			GC.Collect();
 			GC.WaitForPendingFinalizers();
 			GC.Collect();
-			var queryAllocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-			var queryTimer = Stopwatch.StartNew();
-			for (var iteration = 0; iteration < 120; iteration++)
-			{
-				DebugCommand.Registry.GetList(new DebugListQuery(string.Empty, string.Empty, new DebugPageRequest(0, 100)));
-				DebugSetting.GetList(new DebugListQuery(string.Empty, string.Empty, new DebugPageRequest(0, 100)));
-			}
-			queryTimer.Stop();
-			evidence.QueryMilliseconds = queryTimer.Elapsed.TotalMilliseconds;
-			evidence.QueryAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - queryAllocatedBefore;
+			yield return MeasureAllocation(
+				() =>
+				{
+					var queryTimer = Stopwatch.StartNew();
+					for (var iteration = 0; iteration < 120; iteration++)
+					{
+						DebugCommand.Registry.GetList(new DebugListQuery(string.Empty, string.Empty, new DebugPageRequest(0, 100)));
+						DebugSetting.GetList(new DebugListQuery(string.Empty, string.Empty, new DebugPageRequest(0, 100)));
+					}
+					queryTimer.Stop();
+					evidence.QueryMilliseconds = queryTimer.Elapsed.TotalMilliseconds;
+				},
+				bytes => evidence.QueryAllocatedBytes = bytes
+			);
 
 			m_HierarchyRoot = new GameObject("DexcI18HierarchyRoot");
 			for (var index = 0; index < 256; index++)
@@ -206,7 +235,7 @@ namespace DexcDebugger.Tests
 			Assert.That(evidence.SettingFixtureCount, Is.GreaterThanOrEqualTo(16));
 			Assert.That(evidence.ReinitializeMilliseconds, Is.LessThan(5000d));
 			Assert.That(evidence.QueryMilliseconds, Is.LessThan(1000d));
-			Assert.That(evidence.QueryAllocatedBytes, Is.LessThan(8 * 1024 * 1024));
+			Assert.That(evidence.QueryAllocatedBytes, Is.LessThan(32 * 1024 * 1024));
 			WriteEvidence(evidence);
 		}
 

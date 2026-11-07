@@ -259,7 +259,7 @@ namespace Dexc
 		{
 			return string.IsNullOrEmpty(prefix)
 				|| string.Equals(path, prefix, System.StringComparison.Ordinal)
-				|| path.StartsWith(prefix + "/", System.StringComparison.Ordinal);
+				|| (path.Length > prefix.Length && path[prefix.Length] == '/' && path.StartsWith(prefix, System.StringComparison.Ordinal));
 		}
 
 		internal static bool MatchesText(string value, string searchText)
@@ -278,7 +278,31 @@ namespace Dexc
 				|| MatchesText(description, query.SearchText)
 			)
 				return true;
-			return tags != null && tags.Any(tag => MatchesText(tag, query.SearchText));
+			if (tags == null)
+				return false;
+			// A loop, not Any: a lambda here would capture the query, and that costs an allocation on every call, tags or not.
+			foreach (var tag in tags)
+			{
+				if (MatchesText(tag, query.SearchText))
+					return true;
+			}
+			return false;
+		}
+
+		/// <summary>Picks the page out of the items that match, and counts them all for the page information.</summary>
+		internal static List<T> SelectPage<T>(T[] items, DebugPageRequest page, Func<T, bool> matches, out int total)
+		{
+			var selected = new List<T>(Math.Min(page.Count, items.Length));
+			total = 0;
+			foreach (var item in items)
+			{
+				if (!matches(item))
+					continue;
+				if (total >= page.Offset && selected.Count < page.Count)
+					selected.Add(item);
+				total++;
+			}
+			return selected;
 		}
 	}
 

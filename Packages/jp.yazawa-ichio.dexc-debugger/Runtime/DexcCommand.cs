@@ -638,11 +638,11 @@ namespace Dexc
 
 	public sealed class DebugCommandListPage
 	{
-		internal DebugCommandListPage(DebugCollectionSummary summary, DebugPageInfo page, IEnumerable<DebugCommandListItem> items)
+		internal DebugCommandListPage(DebugCollectionSummary summary, DebugPageInfo page, IList<DebugCommandListItem> items)
 		{
 			Summary = summary;
 			Page = page;
-			Items = new ReadOnlyCollection<DebugCommandListItem>((items ?? Enumerable.Empty<DebugCommandListItem>()).ToList());
+			Items = new ReadOnlyCollection<DebugCommandListItem>(items ?? Array.Empty<DebugCommandListItem>());
 		}
 
 		public DebugCollectionSummary Summary { get; }
@@ -1015,6 +1015,9 @@ namespace Dexc
 	{
 		private readonly Dictionary<DebugCommandId, DexcCommandDescriptor> m_ById = new Dictionary<DebugCommandId, DexcCommandDescriptor>();
 		private readonly Dictionary<Type, DexcCommandDescriptor> m_ByType = new Dictionary<Type, DexcCommandDescriptor>();
+
+		/// <summary>Every command in list order. The commands are fixed for the session, so a query only has to filter this.</summary>
+		private readonly DebugCommandListItem[] m_ListItems;
 		internal DebugCollectionSummary Summary { get; }
 
 		private readonly DexcRuntimeSession m_State;
@@ -1084,6 +1087,11 @@ namespace Dexc
 					diagnostic.Exception
 				);
 			}
+			m_ListItems = m_ById
+				.Values.Select(item => new DebugCommandListItem(item.Public))
+				.OrderBy(item => item.Order)
+				.ThenBy(item => item.Path, StringComparer.Ordinal)
+				.ToArray();
 			Summary = new DebugCollectionSummary(
 				DebugCollectionState.Ready,
 				session.SessionId,
@@ -1108,21 +1116,13 @@ namespace Dexc
 		internal DebugCommandListPage GetList(DebugListQuery query)
 		{
 			DexcListQueryEvaluator.ValidatePage(query.Page, m_State.Options.MaxPageSize);
-			var items = m_ById
-				.Values.Select(item => new DebugCommandListItem(item.Public))
-				.Where(item => DexcListQueryEvaluator.Matches(query, item.Path, item.DisplayName, item.Description, item.Tags))
-				.OrderBy(item => item.Order)
-				.ThenBy(item => item.Path, StringComparer.Ordinal)
-				.ToList();
-			var pageItems = items.Skip(query.Page.Offset).Take(query.Page.Count).ToList();
-			var info = new DebugPageInfo(
-				query.Page.Offset,
-				pageItems.Count,
-				query.Page.Offset + pageItems.Count < items.Count,
-				true,
-				items.Count,
-				false
+			var pageItems = DexcListQueryEvaluator.SelectPage(
+				m_ListItems,
+				query.Page,
+				item => DexcListQueryEvaluator.Matches(query, item.Path, item.DisplayName, item.Description, item.Tags),
+				out var total
 			);
+			var info = new DebugPageInfo(query.Page.Offset, pageItems.Count, query.Page.Offset + pageItems.Count < total, true, total, false);
 			return new DebugCommandListPage(Summary, info, pageItems);
 		}
 

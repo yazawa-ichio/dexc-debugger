@@ -33,6 +33,47 @@ namespace DexcDebugger.Tests
 			Assert.Throws<ArgumentNullException>(() => new DebugListQuery(null, string.Empty, new DebugPageRequest(0, 1)));
 		}
 
+		[TestCase("Enemy/Spawn", "Enemy", true)]
+		[TestCase("Enemy", "Enemy", true)]
+		[TestCase("Enemy/Boss/Spawn", "Enemy/Boss", true)]
+		[TestCase("EnemyBoss/Spawn", "Enemy", false)]
+		[TestCase("EnemyBoss", "Enemy", false)]
+		[TestCase("Enemy", "Enemy/Spawn", false)]
+		[TestCase("Player/Spawn", "Enemy", false)]
+		[TestCase("Enemy/Spawn", "", true)]
+		public void PathPrefixMatchesWholeSegmentsOnly(string path, string prefix, bool expected)
+		{
+			Assert.That(DexcListQueryEvaluator.MatchesPathPrefix(path, prefix), Is.EqualTo(expected));
+		}
+
+		[Test]
+		public void SearchTextReachesTheTags()
+		{
+			var query = new DebugListQuery(string.Empty, "boss", new DebugPageRequest(0, 10));
+
+			Assert.That(DexcListQueryEvaluator.Matches(query, "Enemy/Spawn", "Spawn", string.Empty, new[] { "Mob", "Boss" }), Is.True);
+			Assert.That(DexcListQueryEvaluator.Matches(query, "Enemy/Spawn", "Spawn", string.Empty, new[] { "Mob" }), Is.False);
+			Assert.That(DexcListQueryEvaluator.Matches(query, "Enemy/Spawn", "Spawn", string.Empty, null), Is.False);
+		}
+
+		[TestCase(0, 2, new[] { 2, 4 })]
+		[TestCase(1, 2, new[] { 4, 6 })]
+		[TestCase(2, 5, new[] { 6 })]
+		[TestCase(3, 2, new int[0])]
+		[TestCase(9, 2, new int[0])]
+		public void SelectPageCutsThePageFromTheMatchesAndCountsThemAll(int offset, int count, int[] expected)
+		{
+			var page = DexcListQueryEvaluator.SelectPage(
+				new[] { 1, 2, 3, 4, 5, 6 },
+				new DebugPageRequest(offset, count),
+				item => item % 2 == 0,
+				out var total
+			);
+
+			Assert.That(page, Is.EqualTo(expected));
+			Assert.That(total, Is.EqualTo(3));
+		}
+
 		[Test]
 		public void HierarchyChildrenQueryRequiresSceneAndAllowsInvalidParentForRoot()
 		{

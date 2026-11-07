@@ -257,11 +257,11 @@ namespace Dexc
 
 	public sealed class DebugSettingListPage
 	{
-		internal DebugSettingListPage(DebugCollectionSummary summary, DebugPageInfo page, IEnumerable<DebugSettingListItem> items)
+		internal DebugSettingListPage(DebugCollectionSummary summary, DebugPageInfo page, IList<DebugSettingListItem> items)
 		{
 			Summary = summary;
 			Page = page;
-			Items = new ReadOnlyCollection<DebugSettingListItem>((items ?? Enumerable.Empty<DebugSettingListItem>()).ToList());
+			Items = new ReadOnlyCollection<DebugSettingListItem>(items ?? Array.Empty<DebugSettingListItem>());
 		}
 
 		public DebugCollectionSummary Summary { get; }
@@ -505,6 +505,9 @@ namespace Dexc
 	{
 		private readonly DexcRuntimeSession m_Session;
 		private readonly Dictionary<DebugSettingId, DexcSettingProperty> m_ById = new Dictionary<DebugSettingId, DexcSettingProperty>();
+
+		/// <summary>Every setting in list order. The settings are fixed for the session, so a query only has to filter this.</summary>
+		private readonly DebugSettingListItem[] m_ListItems;
 		private readonly Dictionary<DebugSettingSetId, DexcSettingSetDescriptor> m_BySet =
 			new Dictionary<DebugSettingSetId, DexcSettingSetDescriptor>();
 		private readonly Dictionary<DebugSettingPresetId, DexcSettingPreset> m_ByPreset =
@@ -622,6 +625,10 @@ namespace Dexc
 				}
 				m_BySet.Add(set.Id, set);
 			}
+			m_ListItems = m_ById
+				.Values.Select(item => new DebugSettingListItem(item.Public))
+				.OrderBy(item => item.Path, StringComparer.Ordinal)
+				.ToArray();
 			Summary = new DebugCollectionSummary(
 				DebugCollectionState.Ready,
 				session.SessionId,
@@ -706,15 +713,15 @@ namespace Dexc
 		internal DebugSettingListPage GetList(DebugListQuery query)
 		{
 			DexcListQueryEvaluator.ValidatePage(query.Page, m_Session.Options.MaxPageSize);
-			var all = m_ById
-				.Values.Select(item => new DebugSettingListItem(item.Public))
-				.Where(item => DexcListQueryEvaluator.Matches(query, item.Path, item.DisplayName, string.Empty, null))
-				.OrderBy(item => item.Path, StringComparer.Ordinal)
-				.ToList();
-			var values = all.Skip(query.Page.Offset).Take(query.Page.Count).ToList();
+			var values = DexcListQueryEvaluator.SelectPage(
+				m_ListItems,
+				query.Page,
+				item => DexcListQueryEvaluator.Matches(query, item.Path, item.DisplayName, string.Empty, null),
+				out var total
+			);
 			return new DebugSettingListPage(
 				Summary,
-				new DebugPageInfo(query.Page.Offset, values.Count, query.Page.Offset + values.Count < all.Count, true, all.Count, false),
+				new DebugPageInfo(query.Page.Offset, values.Count, query.Page.Offset + values.Count < total, true, total, false),
 				values
 			);
 		}
