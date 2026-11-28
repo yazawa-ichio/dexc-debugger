@@ -80,6 +80,7 @@ namespace Dexc.Autopilot.Compiler
 	{
 		private const int ReportsPerDefect = 10;
 		private const int LockMilliseconds = 10000;
+		private const int ReplaceMilliseconds = 1000;
 
 		private static readonly JsonSerializerOptions s_Json = new JsonSerializerOptions
 		{
@@ -107,8 +108,30 @@ namespace Dexc.Autopilot.Compiler
 			var result = change(data);
 			var path = Path.Combine(Folder(workspace), "defects.json");
 			File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(data, s_Json));
-			File.Move(path + ".tmp", path, true);
+			Replace(path + ".tmp", path);
 			return result;
+		}
+
+		/// <summary>
+		/// Puts the new file in the place of the old one. A reader of the old one, or a scanner of the new one, refuses the
+		/// move for a moment: Windows reports that as a sharing violation or as access denied. It is tried again for a second.
+		/// </summary>
+		private static void Replace(string from, string to)
+		{
+			var waited = 0;
+			while (true)
+			{
+				try
+				{
+					File.Move(from, to, true);
+					return;
+				}
+				catch (Exception exception) when ((exception is IOException || exception is UnauthorizedAccessException) && waited < ReplaceMilliseconds)
+				{
+					Thread.Sleep(50);
+					waited += 50;
+				}
+			}
 		}
 
 		/// <summary>Takes the whole reports of every build and brings the counts up to date.</summary>
@@ -322,7 +345,8 @@ namespace Dexc.Autopilot.Compiler
 				{
 					return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
 				}
-				catch (IOException) when (waited < LockMilliseconds)
+				// A lock file that its holder is closing is refused as access denied until it is gone.
+				catch (Exception exception) when ((exception is IOException || exception is UnauthorizedAccessException) && waited < LockMilliseconds)
 				{
 					Thread.Sleep(50);
 					waited += 50;

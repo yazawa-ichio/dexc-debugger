@@ -83,7 +83,7 @@ namespace Dexc.Autopilot.Dashboard
 			{
 				changes = QAStore.RecordBudgets(workspace, overs);
 			}
-			catch (IOException exception)
+			catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
 			{
 				Console.Error.WriteLine("Budgets: " + exception.Message);
 				return new QAChanges();
@@ -107,7 +107,8 @@ namespace Dexc.Autopilot.Dashboard
 			{
 				changes = QAStore.Gather(Workspace());
 			}
-			catch (Exception exception) when (exception is IOException || exception is System.Text.Json.JsonException)
+			// A file held by a Player or by ws for a moment must not end the dashboard: the next gathering takes it.
+			catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is System.Text.Json.JsonException)
 			{
 				Console.Error.WriteLine("Defects: " + exception.Message);
 				return new QAChanges();
