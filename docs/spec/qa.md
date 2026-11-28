@@ -22,7 +22,7 @@
 ## 開始
 
 - 起動引数`-dexc-qa-directory <dir>`があれば、assemblyの読み込みの後に自分で始まる。ワークスペースはこれで最初のフレームからの例外を拾う
-- assemblyに`AlwaysLinkAssembly`を付ける。起動引数だけで始めるゲームはQAをどこからも参照しないので、付けないとマネージドコードのstrippingがassemblyごと削り、自分で始まらなくなる
+- assemblyに`AlwaysLinkAssembly`を付ける。起動引数だけで始めるゲームはQAをどこからも参照しないので、付けないとマネージドコードのstrippingがassemblyごと削りうる。削られるのを確かめたのはDexc Bridgeで（[Bridgeの仕様](bridge.md)）、QAは同じ理由からの備えである
 - ゲームは`DexcQA.Start(options)`でも始められる。始まっていないときの`Report`は、既定の設定で始める
 - 書き出し先は、起動引数、`Directory`、`persistentDataPath/QA`の順に決める
 

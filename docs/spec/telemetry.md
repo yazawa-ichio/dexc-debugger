@@ -243,7 +243,7 @@ using (var span = tracer.Start("stage.load"))
 - `logger.WithContext(context)`で、ログに`trace_id`と`span_id`を付ける。`AmbientContext`が有効なら自動で付く
 - spanの開始はmain threadだけである。属性、エラー、終了は、`ConfigureAwait(false)`などで別スレッドへ移った継続からも呼べる。1つのspanを同時に複数のスレッドから触るのは対象外である
 - main threadでの終了は、その場でエンコードする。別スレッドでの終了は、終了の時刻を記録してスロットの番号をロック付きのキューへ入れるだけにし、次のフレームにmain threadでエンコードする。キューは開いているspan1つにつき1件までなので、スロット数で足りて溢れない
-- main threadの取り出しは、件数をロックなしで先に読み、0件ならロックを取らない。.NET 10のReleaseで、キューへ入れるのは約33ns、スレッドの判定は約0.5nsだった。WindowsのIL2CPP（非development、2026-11-29）では、別スレッドでの終了は1件165〜230ns（200件ずつ、毎回新しいスレッドで測ったので、冷えた状態を含む）、main threadでの終了は230〜460ns、スレッドの判定（`Environment.CurrentManagedThreadId`）は15〜27nsだった。ほかのEditorが動いているマシンでの値である
+- main threadの取り出しは、件数をロックなしで先に読み、0件ならロックを取らない。.NET 10のReleaseで、キューへ入れるのは約33ns、スレッドの判定は約0.5nsだった。WindowsのIL2CPP（非development、2026-11-29）では、別スレッドでの終了は1件165〜230ns（200件ずつ、毎回新しいスレッドで測ったので、冷えた状態を含む）、main threadでの終了は230〜460ns、スレッドの判定（`Environment.CurrentManagedThreadId`）は15〜27nsだった。この日のマシンは、同じPlayerの2026-11-10の実行より全体に2倍ほど遅かった（何もしないメソッドが1.5〜2.9nsから3.4〜3.7ns）ので、絶対値は上限として読む
 - 値を返すので`ConditionalAttribute`では消せない。代わりにIL処理が、シンボルより細かい`Start`を引数の計算ごと空のspanに置き換える（[spanの除去](#spanの除去)）。消えなかった呼び出しは、実行時に`TelemetryOptions.Detail`で止まる
 - 属性は8個までで、超えた分は`dropped_attributes_count`で数える。同じキーをもう一度渡すと値を上書きする。スロットごとに8個分を持ち、256個で約64KBである
 - 通常時に毎フレームのspanは作らない。作るのはキャプチャの間だけである
@@ -464,7 +464,7 @@ DexcTelemetry.UnwatchAll();
 
 - `DEXC_TELEMETRY_WATCH`をプロジェクトのシンボルに定義したビルドでは、プリセットか関数で選んだメソッドに、止めた計測を入れる。`Watch`した間だけ、テレメトリーが動いていれば、キャプチャの外でも呼び出しごとのspanにする。キャプチャ中はフレームのspanの子になる
 - `Watch`は名前（型の完全名、ドット、メソッド）か、`*`で終わる前方一致を取る。`MethodInfo`やデリゲートも渡せる。オーバーロードはまとめて扱う。公開のstaticのAPIなので、`eval`からもプロジェクトのコードからも呼べる
-- 止めた計測の費用は、次のとおりである。.NET 10のReleaseでは、何もしないメソッドが1.5nsだった。WindowsのIL2CPP（非development、2026-11-29、3回の実行の幅）では3.4〜3.7nsだった。IL2CPPの値は、ほかのEditorが動いているマシンで測った
+- 止めた計測の費用は、次のとおりである。.NET 10のReleaseでは、何もしないメソッドが1.5nsだった。WindowsのIL2CPP（非development、2026-11-29、3回の実行の幅）では3.4〜3.7nsだった。この日のマシンは、2026-11-10の実行（何もしないメソッドが1.5〜2.9ns、rootが無いときが5.0〜10.4ns）より全体に2倍ほど遅かった。何もしないメソッドに対する比は、どちらの日も2.9〜4.1倍である。IL2CPPの絶対値は上限として読む
 
 | 状態 | .NET 10 | IL2CPP |
 |---|---|---|
