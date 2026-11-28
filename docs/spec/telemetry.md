@@ -243,7 +243,7 @@ using (var span = tracer.Start("stage.load"))
 - `logger.WithContext(context)`で、ログに`trace_id`と`span_id`を付ける。`AmbientContext`が有効なら自動で付く
 - spanの開始はmain threadだけである。属性、エラー、終了は、`ConfigureAwait(false)`などで別スレッドへ移った継続からも呼べる。1つのspanを同時に複数のスレッドから触るのは対象外である
 - main threadでの終了は、その場でエンコードする。別スレッドでの終了は、終了の時刻を記録してスロットの番号をロック付きのキューへ入れるだけにし、次のフレームにmain threadでエンコードする。キューは開いているspan1つにつき1件までなので、スロット数で足りて溢れない
-- main threadの取り出しは、件数をロックなしで先に読み、0件ならロックを取らない。.NET 10のReleaseで、キューへ入れるのは約33ns、スレッドの判定は約0.5nsだった（IL2CPPでは最後の確認で測る）
+- main threadの取り出しは、件数をロックなしで先に読み、0件ならロックを取らない。.NET 10のReleaseで、キューへ入れるのは約33ns、スレッドの判定は約0.5nsだった。WindowsのIL2CPP（非development、2026-11-29）では、別スレッドでの終了は1件165〜230ns（200件ずつ、毎回新しいスレッドで測ったので、冷えた状態を含む）、main threadでの終了は230〜460ns、スレッドの判定（`Environment.CurrentManagedThreadId`）は15〜27nsだった。ほかのEditorが動いているマシンでの値である
 - 値を返すので`ConditionalAttribute`では消せない。代わりにIL処理が、シンボルより細かい`Start`を引数の計算ごと空のspanに置き換える（[spanの除去](#spanの除去)）。消えなかった呼び出しは、実行時に`TelemetryOptions.Detail`で止まる
 - 属性は8個までで、超えた分は`dropped_attributes_count`で数える。同じキーをもう一度渡すと値を上書きする。スロットごとに8個分を持ち、256個で約64KBである
 - 通常時に毎フレームのspanは作らない。作るのはキャプチャの間だけである
@@ -293,11 +293,11 @@ DexcTelemetry.StopCapture();
 - 動いていないとき、キャプチャ中のときは`false`を返す。`StopCapture`は次のフレームの区切りで終える。始まる前なら取り消す。`Stop`はキャプチャを終えてから書く
 - シンボルやIL処理で消した呼び出しは、キャプチャでも戻らない。リリース版で何を取れるかは、残した詳細度で決まる
 - ログの重大度は変えない。必要なら`SetLogLevel`を呼ぶ
-- 毎フレームの書き出しは、IL2CPPの実測（計測元を含め約87µs、約1.9KB）からの推測で、60fpsのフレーム時間の約0.5%、300フレームで約570KBである
+- 毎フレームの書き出しは、IL2CPPの実測（計測元を含め約87µs、約1.9KB）からの推測で、60fpsのフレーム時間の約0.5%、300フレームで約570KBである。WindowsのIL2CPPのPlayerの300フレームのキャプチャでは、metricsのファイルは0.66〜0.76MBだった（キャプチャの外の書き出しを含む、2026-11-29）
 - `unityProfiler`を有効にすると、Unity Profilerを`capture-<run>-<n>.raw`へ書く。`Profiler.logFile`、`enableBinaryLog`、`enabled`を使い、終わりに`logFile`を空にしてファイルを閉じ、`enabled`を元に戻す。EditorのProfilerの窓で開ける
   - Profilerが無いPlayer（`Profiler.supported`がfalse）と、ほかがすでにバイナリのログを書いているときは書かない。テレメトリーの記録は続ける
   - `.raw`もフォルダーの上限に数える。上限は`MaximumDirectoryBytes`で変えられる
-  - Development Build以外での動きと、`.raw`の大きさは、最後のPlayerの確認で確かめる
+  - WindowsのIL2CPPのPlayerで確かめた（2026-11-29）。Development Build以外は`Profiler.supported`がfalseで、`.raw`は書かず、キャプチャとテレメトリーの記録は続いた。Development Buildでは、ほぼ空のシーン（batch mode、描画なし）の300フレームで`.raw`が約4.0MB（1フレーム約13KB）だった。中身のあるゲームではこれより大きくなる
 
 ## 実行
 
@@ -445,7 +445,7 @@ sealed class Stage { }
 - asyncのメソッドは、最初の呼び出しから完了までを1つのspanにする。状態機械に`<>dexc__probe`の欄を足し、メソッドが状態機械を始める前に`TelemetryMethodProbe.EnterAsync`で設定し、状態機械がビルダーの`SetResult`と`SetException`を呼ぶ直前に終える。`Task`、UniTask、`Awaitable`のどれもビルダーがこの2つを持つので、同じに扱える
 - asyncのspanは、その間の呼び出しの親にならない。最初のawaitで呼び出し元へ戻ると、関係の無い呼び出しが続くためである。別スレッドで完了したときは、spanの終了と同じくキューを通して次のフレームに書く
 - asyncのメソッドの行は状態機械の`MoveNext`にあるので、シンボルを読むファイルはそこから決める
-- 状態機械がコンパイラーの通常の形でなければ、警告を出してそのままにする。EditorのDebugのコンパイル（状態機械はクラス）で確かめた。Releaseのコンパイル（状態機械は構造体）は最後のPlayerの確認で確かめる
+- 状態機械がコンパイラーの通常の形でなければ、警告を出してそのままにする。EditorのDebugのコンパイル（状態機械はクラス）で確かめた。Releaseのコンパイル（状態機械は構造体）は、非developmentのIL2CPPのPlayerで確かめた。属性、Watch、ビルド済みのDLLのどのasyncも、完了までのspanになった（2026-11-29）
 - イテレーターは計測しない。本体が状態機械を作るだけで、終わりを示す呼び出しが無いためである
 - 同じ名前のオーバーロードは、間引きと上限を共有する
 - 記録した呼び出しには確保を付ける。ランタイムがスレッドの確保量を数えるなら、前後の`GC.GetAllocatedBytesForCurrentThread`の差を`dexc.method.allocated_bytes`にする。数えないとき（Editorは常に0を返す）は、Profilerの`Recorder("GC.Alloc")`で確保の回数を`dexc.method.allocations`にする。1つのrecorderは入れ子にできないので、計測中の呼び出しの一番外側だけで数える。asyncの呼び出しには付けない
@@ -464,14 +464,14 @@ DexcTelemetry.UnwatchAll();
 
 - `DEXC_TELEMETRY_WATCH`をプロジェクトのシンボルに定義したビルドでは、プリセットか関数で選んだメソッドに、止めた計測を入れる。`Watch`した間だけ、テレメトリーが動いていれば、キャプチャの外でも呼び出しごとのspanにする。キャプチャ中はフレームのspanの子になる
 - `Watch`は名前（型の完全名、ドット、メソッド）か、`*`で終わる前方一致を取る。`MethodInfo`やデリゲートも渡せる。オーバーロードはまとめて扱う。公開のstaticのAPIなので、`eval`からもプロジェクトのコードからも呼べる
-- 止めた計測の費用は、.NET 10のReleaseでの実測で、何もしないメソッド1.5nsに対して次のとおりである。IL2CPPの値は最後に測る
+- 止めた計測の費用は、次のとおりである。.NET 10のReleaseでは、何もしないメソッドが1.5nsだった。WindowsのIL2CPP（非development、2026-11-29、3回の実行の幅）では3.4〜3.7nsだった。IL2CPPの値は、ほかのEditorが動いているマシンで測った
 
-| 状態 | 1回の呼び出し |
-|---|---|
-| テレメトリーを使わない（rootが無い） | 2.9ns |
-| 動いていて、何も`Watch`していない | 3.3ns |
-| 別のメソッドを`Watch`している | 21.5ns（名前ごとの判定を辞書で引く） |
-| このメソッドを`Watch`している（1フレーム1000回、上限32） | 平均45ns |
+| 状態 | .NET 10 | IL2CPP |
+|---|---|---|
+| テレメトリーを使わない（rootが無い） | 2.9ns | 12.8〜13.9ns |
+| 動いていて、何も`Watch`していない | 3.3ns | 13.6〜14.0ns |
+| 別のメソッドを`Watch`している（名前ごとの判定を辞書で引く） | 21.5ns | 72〜86ns |
+| このメソッドを`Watch`している（1フレーム1000回、上限32） | 平均45ns | 平均157〜163ns |
 
 - コンストラクター、アクセサー、コンパイラーが作ったコード、イテレーター、`TelemetryMethodAttribute`の付いたメソッドは選ばない
 - `BurstCompile`の付いたメソッドと型は、属性でもWatchでも計測しない。Burstはネイティブにコンパイルし、ランタイムを呼べないので、入れた呼び出しでBurstのコンパイルが失敗するためである
