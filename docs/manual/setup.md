@@ -23,6 +23,24 @@ Unity 6000.3以降が対象です。任意のpackageがあると次の機能が�
 | Input System（`com.unity.inputsystem`） | `DebugGamepadInputProvider`とBoot画面のgamepad操作 |
 | Unity CLI（`com.unity.pipeline`） | [Remote](remote.md)の操作 |
 
+### 計測とQAのpackage
+
+Dexc Debuggerとは別のpackageです。使うものだけを、同じrepositoryの別のpathから追加します。versionを固定するときは、URLの末尾に`#<tag>`を付けます。`v0.1.0-pre.1`のtagには、この3つは入っていません。
+
+| package | URLの`?path=` | 内容 | 依存 |
+| --- | --- | --- | --- |
+| Dexc Telemetry（`jp.yazawa-ichio.dexc-telemetry`） | `Telemetry` | Metrics、Logs、Tracesの記録（[Telemetry](telemetry.md)）。release buildにも残せます | なし |
+| Dexc QA（`jp.yazawa-ichio.dexc-qa`） | `QA` | 不具合の記録（[QAと性能計測](qa.md)）。開発用 | なし。Dexc Telemetryがあれば、注釈と場所を報告に載せます |
+| Dexc Bridge（`jp.yazawa-ichio.dexc-bridge`） | `Bridge` | DexcのメニューのTelemetryパネルと、報告へのInspectorの値の追加。開発用 | Dexc Debugger。Dexc TelemetryとDexc QAは、あるものだけを使います |
+
+```
+https://github.com/yazawa-ichio/dexc-debugger.git?path=Telemetry
+https://github.com/yazawa-ichio/dexc-debugger.git?path=QA
+https://github.com/yazawa-ichio/dexc-debugger.git?path=Bridge
+```
+
+git URLで入れたpackageの依存は自動では入りません。Dexc Bridgeを入れるときは、Dexc Debuggerもprojectに追加しておきます。Dexc QAとDexc Bridgeは、`DISABLE_DEXC_DEBUGGER`を定義したbuildからassemblyごと外れます。Dexc Telemetryは残ります。
+
 ## Compile symbol
 
 | symbol | 意味 |
