@@ -138,6 +138,18 @@ namespace DexcDebugger.Tests.Telemetry
 		}
 
 		[Test]
+		public void AWatchedMethodOnAnotherThreadIsNotRecordedUnlessThePresetAsks()
+		{
+			DexcTelemetry.Watch(Prefix + "Watched.Targets.Add");
+
+			Assert.That(Task.Run(() => Targets.Add(1, 2)).Result, Is.EqualTo(3));
+			Assert.That(Named("Watched.Targets.Add"), Is.Empty, "the preset of the tests does not ask for other threads");
+
+			Targets.Add(1, 2);
+			Assert.That(Named("Watched.Targets.Add").Count, Is.EqualTo(1), "the main thread is still recorded after it");
+		}
+
+		[Test]
 		public void APrefixWatchesTheMethodsUnderIt()
 		{
 			DexcTelemetry.Watch(Prefix + "Watched.*");

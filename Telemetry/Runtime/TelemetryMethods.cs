@@ -133,17 +133,29 @@ namespace Dexc.Telemetry
 			{
 				return default;
 			}
-			return Record(scope, name, every, perFrame, anyThread, isAsync);
+			return Record(scope, name, every, perFrame, anyThread, isAsync, IsOnMainThread());
 		}
 
 		/// <summary>A method the profile chose, recorded while it is watched. With nothing watched it costs one test.</summary>
 		internal TelemetryMethodProbe EnterWatched(string scope, string name, int every, int perFrame, bool anyThread, bool isAsync)
 		{
-			if (m_WatchCount == 0 || !IsWatched(name))
+			if (m_WatchCount == 0)
 			{
 				return default;
 			}
-			return Record(scope, name, every, perFrame, anyThread, isAsync);
+			// Asked once for both steps: every call of a watched method comes here, recorded or not.
+			var onMainThread = IsOnMainThread();
+			if ((!onMainThread && !anyThread) || !IsWatched(name, onMainThread))
+			{
+				return default;
+			}
+			return Record(scope, name, every, perFrame, anyThread, isAsync, onMainThread);
+		}
+
+		/// <summary>Not free in IL2CPP, where it costs 9 to 27 ns: asked once in a call and passed on.</summary>
+		bool IsOnMainThread()
+		{
+			return Environment.CurrentManagedThreadId == m_Traces.MainThread;
 		}
 
 		/// <summary>The name of a method as the IL processing writes it: the full name of its type, a dot and the method.</summary>
@@ -215,9 +227,9 @@ namespace Dexc.Telemetry
 		}
 
 		/// <summary>On the main thread the answer for each name is kept until the watched set changes.</summary>
-		bool IsWatched(string name)
+		bool IsWatched(string name, bool onMainThread)
 		{
-			if (Environment.CurrentManagedThreadId != m_Traces.MainThread)
+			if (!onMainThread)
 			{
 				lock (m_Lock)
 				{
@@ -249,9 +261,9 @@ namespace Dexc.Telemetry
 			return false;
 		}
 
-		TelemetryMethodProbe Record(string scope, string name, int every, int perFrame, bool anyThread, bool isAsync)
+		TelemetryMethodProbe Record(string scope, string name, int every, int perFrame, bool anyThread, bool isAsync, bool onMainThread)
 		{
-			if (Environment.CurrentManagedThreadId != m_Traces.MainThread)
+			if (!onMainThread)
 			{
 				return anyThread ? EnterOtherThread(scope, name, every, perFrame) : default;
 			}
