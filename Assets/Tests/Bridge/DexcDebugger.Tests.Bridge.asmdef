@@ -18,6 +18,7 @@
   "autoReferenced": false,
   "defineConstraints": [
     "UNITY_INCLUDE_TESTS",
+    "DEXC_DEBUGGER",
     "!DISABLE_DEXC_DEBUGGER"
   ],
   "versionDefines": [],

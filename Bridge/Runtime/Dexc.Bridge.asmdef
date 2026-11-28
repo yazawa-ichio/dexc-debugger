@@ -13,6 +13,7 @@
   "precompiledReferences": [],
   "autoReferenced": true,
   "defineConstraints": [
+    "DEXC_DEBUGGER",
     "!DISABLE_DEXC_DEBUGGER"
   ],
   "versionDefines": [

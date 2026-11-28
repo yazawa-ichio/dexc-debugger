@@ -24,4 +24,4 @@ Dexc Debuggerと、Dexc Telemetry、Dexc QAをつなぐpackageです。3つのpa
 
 ## 配布境界
 
-開発用です。asmdefは`!DISABLE_DEXC_DEBUGGER`の制約を持ち、`DISABLE_DEXC_DEBUGGER`を定義したbuildからはassemblyごと外れます。そのbuildに残るのはDexc Telemetryだけです。
+開発用です。asmdefは`DEXC_DEBUGGER`と`!DISABLE_DEXC_DEBUGGER`の制約を持ちます。`DEXC_DEBUGGER`を定義していないbuildと、`DISABLE_DEXC_DEBUGGER`を定義したbuildからは、assemblyごと外れます。`DISABLE_DEXC_DEBUGGER`を定義したbuildに残るのはDexc Telemetryだけです。

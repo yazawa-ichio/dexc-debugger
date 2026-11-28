@@ -11,7 +11,8 @@ Dexc Debugger、Dexc Telemetry、Dexc QAをつなぐパッケージ（`Bridge/`�
 | Dexc QA | Dexc Telemetry（あれば、`DEXC_QA_HAS_TELEMETRY`） |
 | Dexc Bridge | Dexc Debugger。Dexc TelemetryとDexc QAは、あるものだけ（`DEXC_BRIDGE_HAS_TELEMETRY`、`DEXC_BRIDGE_HAS_QA`） |
 
-- asmdefは`!DISABLE_DEXC_DEBUGGER`を持つ。Dexcと同じく開発用である。Dexcを外したリリース版に残るのはTelemetryだけになる
+- asmdefは`DEXC_DEBUGGER`と`!DISABLE_DEXC_DEBUGGER`を持つ。`DEXC_DEBUGGER`が無いビルドでは、Dexcのメニューが出ず、Inspectorも動かないので、Bridgeにすることが無い。ゲームから呼ぶAPIも無いので、assemblyごと外す。Dexc本体（assemblyは残り、機能が止まる）とはここが違う
+- Dexcを外したリリース版に残るのはTelemetryだけになる
 - 公開APIだけを使う。どのパッケージにも、Bridgeのための内部の入口を作らない
 - 状態を持たない。Dexcのパネルが覚える値はパネルの中に、QAの拡張点はQAのrootにある
 - assemblyに`AlwaysLinkAssembly`を付ける。Bridgeはどこからも参照されず、起動時のメソッドから自分でつなぐので、付けないとマネージドコードのstrippingがassemblyごと削る。WindowsのIL2CPP（Stripping High）のPlayerで、付ける前はパネルも報告の節も入らなかった（2026-11-29）

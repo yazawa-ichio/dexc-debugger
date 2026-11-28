@@ -39,7 +39,7 @@ https://github.com/yazawa-ichio/dexc-debugger.git?path=QA
 https://github.com/yazawa-ichio/dexc-debugger.git?path=Bridge
 ```
 
-git URLで入れたpackageの依存は自動では入りません。Dexc Bridgeを入れるときは、Dexc Debuggerもprojectに追加しておきます。Dexc QAとDexc Bridgeは、`DISABLE_DEXC_DEBUGGER`を定義したbuildからassemblyごと外れます。Dexc Telemetryは残ります。
+git URLで入れたpackageの依存は自動では入りません。Dexc Bridgeを入れるときは、Dexc Debuggerもprojectに追加しておきます。Dexc QAとDexc Bridgeは、`DISABLE_DEXC_DEBUGGER`を定義したbuildからassemblyごと外れます。Dexc Bridgeは、`DEXC_DEBUGGER`を定義していないbuildからも外れます。Dexc Telemetryは残ります。
 
 ## Compile symbol
 
