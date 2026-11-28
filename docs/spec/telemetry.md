@@ -243,7 +243,8 @@ using (var span = tracer.Start("stage.load"))
 - `logger.WithContext(context)`で、ログに`trace_id`と`span_id`を付ける。`AmbientContext`が有効なら自動で付く
 - spanの開始はmain threadだけである。属性、エラー、終了は、`ConfigureAwait(false)`などで別スレッドへ移った継続からも呼べる。1つのspanを同時に複数のスレッドから触るのは対象外である
 - main threadでの終了は、その場でエンコードする。別スレッドでの終了は、終了の時刻を記録してスロットの番号をロック付きのキューへ入れるだけにし、次のフレームにmain threadでエンコードする。キューは開いているspan1つにつき1件までなので、スロット数で足りて溢れない
-- main threadの取り出しは、件数をロックなしで先に読み、0件ならロックを取らない。.NET 10のReleaseで、キューへ入れるのは約33ns、スレッドの判定は約0.5nsだった。WindowsのIL2CPP（非development、2026-11-29）では、別スレッドでの終了は1件165〜230ns（200件ずつ、毎回新しいスレッドで測ったので、冷えた状態を含む）、main threadでの終了は230〜460ns、スレッドの判定（`Environment.CurrentManagedThreadId`）は15〜27nsだった。この日のマシンは、同じPlayerの2026-11-10の実行より全体に2倍ほど遅かった（何もしないメソッドが1.5〜2.9nsから3.4〜3.7ns）ので、絶対値は上限として読む
+- main threadの取り出しは、件数をロックなしで先に読み、0件ならロックを取らない。.NET 10のReleaseで、キューへ入れるのは約33ns、スレッドの判定は約0.5nsだった。WindowsのIL2CPP（非development、2026-11-29）では、別スレッドでの終了は1件165〜230ns（200件ずつ、毎回新しいスレッドで測ったので、冷えた状態を含む）、main threadでの終了は230〜460ns、スレッドの判定（`Environment.CurrentManagedThreadId`）は15〜27nsだった。この日のマシンは、同じPlayerの2026-11-10の実行より全体に2倍ほど遅かった（何もしないメソッドが1.5〜2.9nsから3.4〜3.7ns）ので、絶対値は上限として読む。同じ日の速い状態（何もしないメソッドが1.5〜2.8ns）では、スレッドの判定は9〜14nsだった
+- スレッドの判定を`Thread.CurrentThread`の参照の比較に替える案は採らない。同じ実行の中で交互に測ると、参照の比較のほうが最大4ns速い回と、1ns遅い回があり、3回の実行で比が0.76〜1.07とそろわなかった（2026-11-29）
 - 値を返すので`ConditionalAttribute`では消せない。代わりにIL処理が、シンボルより細かい`Start`を引数の計算ごと空のspanに置き換える（[spanの除去](#spanの除去)）。消えなかった呼び出しは、実行時に`TelemetryOptions.Detail`で止まる
 - 属性は8個までで、超えた分は`dropped_attributes_count`で数える。同じキーをもう一度渡すと値を上書きする。スロットごとに8個分を持ち、256個で約64KBである
 - 通常時に毎フレームのspanは作らない。作るのはキャプチャの間だけである
@@ -442,6 +443,7 @@ sealed class Stage { }
 - spanの名前は`名前空間.型.メソッド`、Scopeはアセンブリの名前である。親は、計測中のメソッドの中から呼ばれればそのspan、無ければキャプチャのフレームのspanである
 - `Every`でN回に1回に間引く。記録したspanには`dexc.method.every`を付ける。`PerFrame`（既定32）は1フレームに記録する上限である。間引いた呼び出しは`dexc.telemetry.method_calls.skipped`、上限やキューで落とした呼び出しは`dexc.telemetry.method_calls.dropped`で数える
 - 既定ではmain threadの呼び出しだけを記録する。`AnyThread`を有効にすると、ほかのスレッドの呼び出しも記録する。終わった呼び出しをロック付きのキュー（1024件）へ入れ、次のフレームにmain threadで書く。開いている呼び出しは、プローブを小さく保つためにrootが持つ。1024件までは固定の表に、超えた分は辞書に置く。辞書は確保するが、上限は無い。親はその時のフレームのspanで、`thread.id`を付ける
+- asyncでないメソッドは、始まったスレッドで終わる。spanがあるのはmain threadで始まった呼び出しだけなので、終了のときにスレッドを確かめない。IL2CPPではこの判定が1回9〜27nsかかるためである
 - asyncのメソッドは、最初の呼び出しから完了までを1つのspanにする。状態機械に`<>dexc__probe`の欄を足し、メソッドが状態機械を始める前に`TelemetryMethodProbe.EnterAsync`で設定し、状態機械がビルダーの`SetResult`と`SetException`を呼ぶ直前に終える。`Task`、UniTask、`Awaitable`のどれもビルダーがこの2つを持つので、同じに扱える
 - asyncのspanは、その間の呼び出しの親にならない。最初のawaitで呼び出し元へ戻ると、関係の無い呼び出しが続くためである。別スレッドで完了したときは、spanの終了と同じくキューを通して次のフレームに書く
 - asyncのメソッドの行は状態機械の`MoveNext`にあるので、シンボルを読むファイルはそこから決める

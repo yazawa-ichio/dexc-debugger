@@ -237,6 +237,20 @@ namespace Dexc.Telemetry
 
 		internal void End(int index, int generation)
 		{
+			End(index, generation, false);
+		}
+
+		/// <summary>
+		/// The end of a span whose caller is on the main thread for certain, as a measured method that is not async is: it
+		/// ends on the thread it began on. It spares asking for the thread, which is not free in IL2CPP.
+		/// </summary>
+		internal void EndOnMainThread(int index, int generation)
+		{
+			End(index, generation, true);
+		}
+
+		void End(int index, int generation, bool onMainThread)
+		{
 			var slot = Open(index, generation);
 			if (slot == null)
 			{
@@ -247,7 +261,7 @@ namespace Dexc.Telemetry
 			{
 				m_Ambient.Value = slot.Parent;
 			}
-			if (Environment.CurrentManagedThreadId != m_MainThread)
+			if (!onMainThread && Environment.CurrentManagedThreadId != m_MainThread)
 			{
 				slot.EndTicks = ticks;
 				slot.IsEnding = true;

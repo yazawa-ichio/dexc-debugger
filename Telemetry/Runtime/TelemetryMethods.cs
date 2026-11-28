@@ -354,7 +354,15 @@ namespace Dexc.Telemetry
 				m_Allocations.enabled = false;
 				m_Traces.SetAttribute(index, generation, "dexc.method.allocations", m_Allocations.sampleBlockCount);
 			}
-			m_Traces.End(index, generation);
+			if (isAsync)
+			{
+				m_Traces.End(index, generation);
+			}
+			else
+			{
+				// It began on the main thread, or it would have no span, and a call that is not async ends where it began.
+				m_Traces.EndOnMainThread(index, generation);
+			}
 		}
 
 		/// <summary>
