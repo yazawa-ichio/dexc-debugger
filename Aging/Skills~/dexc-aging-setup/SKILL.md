@@ -16,7 +16,7 @@ Agents that write definitions need two things no general skill can hold: how def
    - the virtual gamepad it passes, and which of its controls the game reads;
    - whether it gives an `IAgingUISource`, and which UI root types and dialog kinds that reports;
    - whether it gives an `IAgingPause`;
-   - which calls to `DebugNotice` the game makes;
+   - which calls to `DebugNotice.Notify` the game makes (the category and the value of each);
    - the commands it registers with the Dexc debug menu;
    - how it returns to its initial state (`-dexc-aging-reset`).
 

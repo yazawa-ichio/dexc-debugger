@@ -175,7 +175,7 @@ namespace DexcDebugger.Tests.Aging
 			Assert.That(m_Runner.Pad.IsHolding, Is.True, Dump);
 
 			m_UI.Error = true;
-			DebugNotice.DialogOpening(DebugDialogKind.Error, "Network");
+			DebugNotice.Notify(DebugNotice.Dialog, DebugDialogKind.Error);
 			Step(8);
 
 			Assert.That(Records("interrupt").Single(), Does.Contain("\"scene\":\"Dialog:Error\"").And.Contain("\"by\":\"CloseErrorDialog\""), Dump);
@@ -184,7 +184,7 @@ namespace DexcDebugger.Tests.Aging
 			Assert.That(m_Runner.Control, Is.EqualTo(AgingRunner<TestAgingContext>.Owner.Resolve));
 
 			m_UI.Error = false;
-			DebugNotice.UIChanged();
+			DebugNotice.Notify(DebugNotice.UI, "Test");
 			Step(6);
 
 			Assert.That(Records("reevaluate").Single(), Does.Contain("\"outcome\":\"continues\""), Dump);
@@ -201,7 +201,7 @@ namespace DexcDebugger.Tests.Aging
 			Step(6);
 
 			m_UI.Shop = true;
-			DebugNotice.UIChanged();
+			DebugNotice.Notify(DebugNotice.UI, "Test");
 			Step(8);
 
 			Assert.That(Records("scene").Last(), Does.Contain("\"accepting\":\"Shop\""), Dump);
@@ -213,7 +213,7 @@ namespace DexcDebugger.Tests.Aging
 		public void AnUnknownSceneAsksWhichOperationToRunAndTakesOnlyAListedAnswer()
 		{
 			m_UI.Title = true;
-			DebugNotice.UIChanged();
+			DebugNotice.Notify(DebugNotice.UI, "Test");
 			Step(6);
 
 			Assert.That(Records("detect").Single(), Does.Contain("\"item\":\"unknown-scene\""), Dump);
@@ -231,13 +231,13 @@ namespace DexcDebugger.Tests.Aging
 		public void AnAnswerToAQuestionWhoseSituationChangedIsDiscarded()
 		{
 			m_UI.Title = true;
-			DebugNotice.UIChanged();
+			DebugNotice.Notify(DebugNotice.UI, "Test");
 			Step(6);
 			var inquiry = (IDictionary<string, object>)Send("aging:state")["inquiry"];
 
 			m_UI.Title = false;
 			m_Context.Running = true;
-			DebugNotice.UIChanged();
+			DebugNotice.Notify(DebugNotice.UI, "Test");
 			Step(2);
 
 			Assert.That(Send("aging:answer:" + inquiry["id"] + ":agent", "0")["ok"], Is.False);

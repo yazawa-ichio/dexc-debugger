@@ -86,7 +86,8 @@ namespace Dexc.Aging
 			// With no definitions yet, as for a new game, it still observes: every scene is unknown, and that is what gets the first ones written.
 			m_Loaded = new Loaded(new AgingSet<TContext>(), m_Context);
 			m_Listener = new Listener(this);
-			DebugNotice.AddListener(m_Listener);
+			foreach (var category in Listener.Categories)
+				DebugNotice.AddListener(category, m_Listener);
 		}
 
 		public IAgingPause Pause { get; set; }
@@ -246,7 +247,8 @@ namespace Dexc.Aging
 
 		public void Dispose()
 		{
-			DebugNotice.RemoveListener(m_Listener);
+			foreach (var category in Listener.Categories)
+				DebugNotice.RemoveListener(category, m_Listener);
 			m_Pad.Release();
 			m_Pointer.Dispose();
 			m_Module?.Dispose();
@@ -261,41 +263,45 @@ namespace Dexc.Aging
 		/// <summary>Hears what the game tells, and leaves it for the next tick to act on.</summary>
 		private sealed class Listener : IDebugNoticeListener
 		{
+			public static readonly string[] Categories =
+			{
+				DebugNotice.Dialog, DebugNotice.Scene, DebugNotice.UI, DebugNotice.BusyBegan, DebugNotice.BusyEnded,
+			};
+
 			private readonly AgingRunner<TContext> m_Runner;
 
 			public Listener(AgingRunner<TContext> runner) => m_Runner = runner;
 
-			public void OnDialogOpening(DebugDialogKind kind, string name)
+			public void OnNotice<T>(string category, T notice)
 			{
-				m_Runner.m_Notified = true;
-				m_Runner.m_UIDirty = true;
-				m_Runner.m_DialogNoticed = true;
-				m_Runner.m_Recorder.Write("notice", "what", "dialog", "dialog", kind, "name", name);
-			}
-
-			public void OnSceneChanged(string name)
-			{
-				m_Runner.m_UIDirty = true;
-				m_Runner.m_Recorder.Write("notice", "what", "scene", "name", name);
-			}
-
-			public void OnUIChanged()
-			{
-				m_Runner.m_Notified = true;
-				m_Runner.m_UIDirty = true;
-			}
-
-			public void OnBusyBegan(string name)
-			{
-				m_Runner.m_Busy++;
-				m_Runner.m_Recorder.Write("notice", "what", "busy", "name", name);
-			}
-
-			public void OnBusyEnded(string name)
-			{
-				if (m_Runner.m_Busy > 0)
-					m_Runner.m_Busy--;
-				m_Runner.m_Recorder.Write("notice", "what", "idle", "name", name);
+				// The value is the game's own; the record takes its text.
+				var name = notice?.ToString();
+				switch (category)
+				{
+					case DebugNotice.Dialog:
+						m_Runner.m_Notified = true;
+						m_Runner.m_UIDirty = true;
+						m_Runner.m_DialogNoticed = true;
+						m_Runner.m_Recorder.Write("notice", "what", "dialog", "dialog", name);
+						break;
+					case DebugNotice.Scene:
+						m_Runner.m_UIDirty = true;
+						m_Runner.m_Recorder.Write("notice", "what", "scene", "name", name);
+						break;
+					case DebugNotice.UI:
+						m_Runner.m_Notified = true;
+						m_Runner.m_UIDirty = true;
+						break;
+					case DebugNotice.BusyBegan:
+						m_Runner.m_Busy++;
+						m_Runner.m_Recorder.Write("notice", "what", "busy", "name", name);
+						break;
+					case DebugNotice.BusyEnded:
+						if (m_Runner.m_Busy > 0)
+							m_Runner.m_Busy--;
+						m_Runner.m_Recorder.Write("notice", "what", "idle", "name", name);
+						break;
+				}
 			}
 		}
 	}

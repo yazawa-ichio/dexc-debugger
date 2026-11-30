@@ -56,7 +56,7 @@
 | ショートカットに使うデバッグ機能（任意） | Dexc 本体のデバッグメニューのコマンドとして登録する。定義は、コマンドのクラスを、そのまま指定する（3.2）。ライブラリの側に、包む型は無い |
 | 処理の完了を知らせるイベントや、処理の ID（任意） | 完了の回数と、処理の ID を、`TContext` の読み取り専用の値として公開する。定義は、それを状態値として読む |
 | UI のルートの通知と、UI の構造のデータ（任意） | `IAgingUISource` の実装。表示している UI のルートごとに、要素（役割、表示している文字列、値、有効かどうか、登録されているイベントの名前、位置を求めるための実体）を渡す。ルートが開いた、閉じたことは、下のゲームの出来事の通知で知らせる |
-| ゲームの出来事の通知（任意） | Dexc 本体の `DebugNotice` を、ゲームのコードから呼ぶ（6.2） |
+| ゲームの出来事の通知（任意） | Dexc 本体の `DebugNotice.Notify` を、ゲームのコードから呼ぶ（6.2） |
 | Inspector への登録（任意） | 既存の Dexc 本体の Inspector に、ゲームの対象を登録する。実行部は、検知のときに、登録された対象の内容を記録に添える（4.7） |
 
 ```csharp
@@ -500,7 +500,7 @@ ILRuntime の制約から、定義の書き方に、次の2つの制限が付く
 | 場面 | UI のルートで決まる場面は、アプリが渡したルートの一覧と、型を照らして判定する。定義の計算は呼ばない。一覧を取り直すのは、UI の変化の通知（6.2）を受けたときである。それ以外の場面は、場面ごとに、アクティブかどうかと、入力を受け付けているかどうかを呼ぶ。入力を受け付けていて、必ず実行できる操作が実行できる場面を、その場面と判定する。0個なら未知、2個以上なら重複である。入力を受け付ける条件は成立しているが、必ず実行できる操作がまだ実行できない場面は、準備が未完了として待つ |
 | UI 要素の列挙 | アプリが `IAgingUISource` を渡していれば、それを呼んで、要素の一覧を得る。渡していなければ、ライブラリが調べる。uGUI は、有効な `Selectable` の一覧から、UI Toolkit は、`UIDocument` の要素の木から、有効で、表示されていて、ほかの要素に隠れていない要素を得る |
 | 列挙を行う時点 | ゲームの出来事の通知（6.2）を受けた周期と、操作を選ぶ周期に行う。毎フレームは行わない。通知が無いゲームでは、一定の間隔でも行う |
-| ゲームの出来事の通知 | Dexc 本体の `DebugNotice` の通知を受け取る。ダイアログの種類と、シーンの名前は、記録に書き、問い合わせに添える |
+| ゲームの出来事の通知 | Dexc 本体の `DebugNotice` の通知を受け取る。ダイアログの種類と、通知の値は、記録に書き、問い合わせに添える |
 | 探索用の構造キー | 入力を受け付けている場面、アクティブな場面、有効な誘導、実行できる操作の種類の集合と、場面の `Variant` から作る |
 | 安定の判定 | 入力を行わない間、構造キーが、設定の時間、変化しないことで判定する |
 
@@ -728,45 +728,41 @@ namespace Dexc
 
 	public interface IDebugNoticeListener
 	{
-		void OnDialogOpening(DebugDialogKind kind, string name);
-
-		void OnSceneChanged(string name);
-
-		void OnUIChanged();
-
-		void OnBusyBegan(string name);
-
-		void OnBusyEnded(string name);
+		void OnNotice<T>(string category, T notice);
 	}
 
 	public static class DebugNotice
 	{
-		/// <summary>Call before a dialog is shown.</summary>
-		[Conditional("DEXC_DEBUGGER")]
-		public static void DialogOpening(DebugDialogKind kind, string name);
+		public const string Dialog = "Dialog";
+		public const string Scene = "Scene";
+		public const string UI = "UI";
+		public const string BusyBegan = "BusyBegan";
+		public const string BusyEnded = "BusyEnded";
 
 		[Conditional("DEXC_DEBUGGER")]
-		public static void SceneChanged(string name);
+		public static void Notify<T>(string category, T notice);
 
-		/// <summary>Call when a UI root opened or closed.</summary>
-		[Conditional("DEXC_DEBUGGER")]
-		public static void UIChanged();
+		public static void AddListener(string category, IDebugNoticeListener listener);
 
-		/// <summary>Call around work the game waits on, such as loading a scene.</summary>
-		[Conditional("DEXC_DEBUGGER")]
-		public static void BusyBegan(string name);
-
-		[Conditional("DEXC_DEBUGGER")]
-		public static void BusyEnded(string name);
-
-		public static void AddListener(IDebugNoticeListener listener);
-
-		public static void RemoveListener(IDebugNoticeListener listener);
+		public static void RemoveListener(string category, IDebugNoticeListener listener);
 	}
 }
 ```
 
-- 聞き手の一覧は、Dexc 本体のルート（`DexcRoot`）に持つ。
+- 通知は、カテゴリーと、値の組である。カテゴリーは、何の種類の出来事かを表す。値は、その中身（どのシーンか、など）を表し、型はゲームが決める。この形は、利用者が決めた（`Notify<T>(string category, T notice)`。カテゴリーが種類で、値が中身）。
+- 聞き手は、カテゴリーごとに登録する。値の型はゲームが決めるので、聞き手は、総称のメソッドで受け取る。
+- ゲームは、自分のカテゴリーで、自分の出来事を通知できる。実行部は、Dexc 本体が定数で持つ、次の5つのカテゴリーだけを聞く。
+
+| カテゴリー | 呼び出しの例 | 実行部の扱い |
+| --- | --- | --- |
+| `Dialog` | `DebugNotice.Notify(DebugNotice.Dialog, DebugDialogKind.Error)`。ダイアログを表示する前に呼ぶ。値は、ダイアログの種類 | 割り込みとして扱う。種類を記録に書く |
+| `Scene` | `DebugNotice.Notify(DebugNotice.Scene, "Stage1")` | UI を調べ直す。値を記録に書く |
+| `UI` | `DebugNotice.Notify(DebugNotice.UI, "Inventory")` | UI を調べ直す |
+| `BusyBegan`、`BusyEnded` | `DebugNotice.Notify(DebugNotice.BusyBegan, "SceneLoad")` と、終わりの `BusyEnded` | 始まりから終わりまでを、処理中とする。値を記録に書く |
+
+- 記録には、値を文字列にしたもの（`ToString()`）を書く。
+- 処理中を、始まりと終わりの2つのカテゴリーに分けることと、ダイアログの値を種類だけにすることは、私が出した案を、利用者が認めた。
+- 聞き手の一覧は、Dexc 本体のルート（`DexcRoot`）に、カテゴリーごとに持つ。
 - 通知を Dexc 本体に置くことは、利用者の「本体を参照する」という決定からの、私の読み方である。
 
 ### 6.3 ストリッピング

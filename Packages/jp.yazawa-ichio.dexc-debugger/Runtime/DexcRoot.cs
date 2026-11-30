@@ -35,8 +35,8 @@ namespace Dexc
 		internal readonly List<DebugPanel> RegisteredPanels = new List<DebugPanel>();
 		internal DebugPanel HomePanel;
 
-		/// <summary>Who hears <see cref="DebugNotice"/>.</summary>
-		internal readonly List<IDebugNoticeListener> NoticeListeners = new List<IDebugNoticeListener>();
+		/// <summary>Who hears <see cref="DebugNotice"/>, by category.</summary>
+		internal readonly Dictionary<string, List<IDebugNoticeListener>> NoticeListeners = new Dictionary<string, List<IDebugNoticeListener>>();
 		internal readonly List<DebugDisplayWidget> DisplayWidgets = new List<DebugDisplayWidget>();
 		internal readonly HashSet<DebugDisplayWidget> ReportedDisplayWidgets = new HashSet<DebugDisplayWidget>();
 		internal readonly ConditionalWeakTable<object, Dictionary<FieldInfo, IDebugInput>> CommandInputBaselines =

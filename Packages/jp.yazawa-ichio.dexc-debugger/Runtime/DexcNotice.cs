@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 
 namespace Dexc
 {
+	/// <summary>What a notice of the category <see cref="DebugNotice.Dialog"/> carries.</summary>
 	public enum DebugDialogKind
 	{
 		Normal,
@@ -10,92 +12,67 @@ namespace Dexc
 		Error,
 	}
 
-	/// <summary>Hears what the game tells through <see cref="DebugNotice"/>. Called on the main thread, as the game calls.</summary>
+	/// <summary>
+	/// Hears the notices of the categories it was added for. Called on the main thread, as the game calls.
+	/// </summary>
 	public interface IDebugNoticeListener
 	{
-		void OnDialogOpening(DebugDialogKind kind, string name);
-
-		void OnSceneChanged(string name);
-
-		void OnUIChanged();
-
-		void OnBusyBegan(string name);
-
-		void OnBusyEnded(string name);
+		void OnNotice<T>(string category, T notice);
 	}
 
 	/// <summary>
-	/// What the game tells tools that drive or watch it, so that they need not search the whole game to find out. The
-	/// calls vanish from a build without DEXC_DEBUGGER.
+	/// What the game tells tools that drive or watch it, so that they need not search the whole game to find out. A
+	/// notice goes under a category, which says what kind of thing happened, and carries a value of the game's own
+	/// choosing, which says which one. The game may tell of its own events under its own categories. The calls vanish
+	/// from a build without DEXC_DEBUGGER.
 	/// </summary>
 	public static class DebugNotice
 	{
-		/// <summary>Call before a dialog is shown.</summary>
+		/// <summary>A dialog is about to be shown. Notify before it appears, with a <see cref="DebugDialogKind"/>.</summary>
+		public const string Dialog = "Dialog";
+
+		/// <summary>The scene changed. The notice says which scene.</summary>
+		public const string Scene = "Scene";
+
+		/// <summary>A UI root opened or closed. The notice says which UI.</summary>
+		public const string UI = "UI";
+
+		/// <summary>Work the game waits on, such as loading a scene, began. The notice says which work.</summary>
+		public const string BusyBegan = "BusyBegan";
+
+		/// <summary>The work told of with <see cref="BusyBegan"/> ended.</summary>
+		public const string BusyEnded = "BusyEnded";
+
 		[Conditional("DEXC_DEBUGGER")]
-		public static void DialogOpening(DebugDialogKind kind, string name)
+		public static void Notify<T>(string category, T notice)
 		{
 #if DEXC_DEBUGGER
-			var listeners = DexcRoot.Current.NoticeListeners;
+			if (!DexcRoot.Current.NoticeListeners.TryGetValue(category, out var listeners))
+				return;
 			for (var index = listeners.Count - 1; index >= 0; index--)
-				listeners[index].OnDialogOpening(kind, name);
+				listeners[index].OnNotice(category, notice);
 #endif
 		}
 
-		[Conditional("DEXC_DEBUGGER")]
-		public static void SceneChanged(string name)
+		public static void AddListener(string category, IDebugNoticeListener listener)
 		{
-#if DEXC_DEBUGGER
-			var listeners = DexcRoot.Current.NoticeListeners;
-			for (var index = listeners.Count - 1; index >= 0; index--)
-				listeners[index].OnSceneChanged(name);
-#endif
-		}
-
-		/// <summary>Call when a UI root opened or closed.</summary>
-		[Conditional("DEXC_DEBUGGER")]
-		public static void UIChanged()
-		{
-#if DEXC_DEBUGGER
-			var listeners = DexcRoot.Current.NoticeListeners;
-			for (var index = listeners.Count - 1; index >= 0; index--)
-				listeners[index].OnUIChanged();
-#endif
-		}
-
-		/// <summary>Call around work the game waits on, such as loading a scene.</summary>
-		[Conditional("DEXC_DEBUGGER")]
-		public static void BusyBegan(string name)
-		{
-#if DEXC_DEBUGGER
-			var listeners = DexcRoot.Current.NoticeListeners;
-			for (var index = listeners.Count - 1; index >= 0; index--)
-				listeners[index].OnBusyBegan(name);
-#endif
-		}
-
-		[Conditional("DEXC_DEBUGGER")]
-		public static void BusyEnded(string name)
-		{
-#if DEXC_DEBUGGER
-			var listeners = DexcRoot.Current.NoticeListeners;
-			for (var index = listeners.Count - 1; index >= 0; index--)
-				listeners[index].OnBusyEnded(name);
-#endif
-		}
-
-		public static void AddListener(IDebugNoticeListener listener)
-		{
+			if (category == null)
+				throw new ArgumentNullException(nameof(category));
 			if (listener == null)
 				throw new ArgumentNullException(nameof(listener));
 #if DEXC_DEBUGGER
-			DexcRoot.Current.NoticeListeners.Add(listener);
+			var all = DexcRoot.Current.NoticeListeners;
+			if (!all.TryGetValue(category, out var listeners))
+				all.Add(category, listeners = new List<IDebugNoticeListener>());
+			listeners.Add(listener);
 #endif
 		}
 
-		public static void RemoveListener(IDebugNoticeListener listener)
+		public static void RemoveListener(string category, IDebugNoticeListener listener)
 		{
 #if DEXC_DEBUGGER
-			DexcRoot.Current.NoticeListeners.Remove(listener);
+			if (DexcRoot.Current.NoticeListeners.TryGetValue(category, out var listeners))
+				listeners.Remove(listener);
 #endif
 		}
 	}
