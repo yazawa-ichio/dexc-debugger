@@ -1,0 +1,19 @@
+{
+  "name": "DexcDebugger.Samples.NavigationDemo.Editor",
+  "rootNamespace": "DexcDebugger.Samples.NavigationDemo",
+  "references": [
+    "Dexc.Navigation",
+    "DexcDebugger.Samples.NavigationDemo"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -1,0 +1,11 @@
+{
+  "name": "jp.yazawa-ichio.dexc-navigation",
+  "version": "0.1.0-pre.1",
+  "displayName": "Dexc Navigation",
+  "description": "Collects where colliders are into voxels and finds routes over them, from outside the game.",
+  "unity": "6000.3",
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.modules.physics": "1.0.0"
+  }
+}

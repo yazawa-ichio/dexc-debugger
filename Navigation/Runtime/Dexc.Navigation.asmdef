@@ -1,0 +1,8 @@
+{
+  "name": "Dexc.Navigation",
+  "rootNamespace": "Dexc.Navigation",
+  "references": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "defineConstraints": []
+}

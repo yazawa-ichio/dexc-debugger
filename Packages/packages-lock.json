@@ -251,6 +251,14 @@
       "source": "embedded",
       "dependencies": {}
     },
+    "jp.yazawa-ichio.dexc-navigation": {
+      "version": "file:../Navigation",
+      "depth": 0,
+      "source": "local",
+      "dependencies": {
+        "com.unity.modules.physics": "1.0.0"
+      }
+    },
     "jp.yazawa-ichio.dexc-qa": {
       "version": "file:../QA",
       "depth": 0,
