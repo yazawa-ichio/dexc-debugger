@@ -1,0 +1,10 @@
+{
+  "available": [
+    "definitions", "static-check", "entry-generation", "missions", "policies", "requests", "submission", "verification", "approval",
+    "directives", "light-agent", "light-agent-waiting", "screen-check", "ui-scenes", "dialog-resolve", "shortcuts-by-command", "routes", "exploration",
+    "notices", "editor-play-mode", "recovery", "observe-request"
+  ],
+  "unimplemented": [
+    "keyboard-and-mouse-game-input", "request-groups-across-requests", "independent-value-sources", "per-condition-verification"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "Dexc.Aging",
+  "rootNamespace": "Dexc.Aging",
+  "references": [
+    "Dexc.Autopilot",
+    "Dexc.Runtime",
+    "Unity.InputSystem",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro"
+  ],
+  "allowUnsafeCode": false,
+  "autoReferenced": false,
+  "defineConstraints": [
+    "!DISABLE_DEXC_DEBUGGER",
+    "UNITY_EDITOR || DEXC_AUTOPILOT"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.ugui",
+      "expression": "2.0.0",
+      "define": "DEXC_AGING_HAS_UGUI"
+    },
+    {
+      "name": "com.unity.modules.uielements",
+      "expression": "1.0.0",
+      "define": "DEXC_AGING_HAS_UITK"
+    }
+  ]
+}

@@ -8,6 +8,9 @@ UserSettings/
 *.slnx
 *.csproj
 !Autopilot/Tools~/**/*.csproj
+!Aging/Tools~/**/*.csproj
+Aging/Tools~/**/bin/
+Aging/Tools~/**/obj/
 !Assets/Samples/StealthStageDemo/Bot~/**/*.csproj
 !Telemetry/Tools~/**/*.csproj
 Telemetry/Tools~/**/bin/

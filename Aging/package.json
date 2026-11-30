@@ -1,0 +1,11 @@
+{
+  "name": "jp.yazawa-ichio.dexc-aging",
+  "version": "0.0.1",
+  "displayName": "Dexc Aging",
+  "description": "Plays a game by definitions an agent writes, to age it without a person at the controls.",
+  "unity": "6000.3",
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.inputsystem": "1.19.0"
+  }
+}

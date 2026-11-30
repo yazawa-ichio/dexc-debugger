@@ -221,6 +221,14 @@
       },
       "url": "https://packages.unity.com"
     },
+    "jp.yazawa-ichio.dexc-aging": {
+      "version": "file:../Aging",
+      "depth": 0,
+      "source": "local",
+      "dependencies": {
+        "com.unity.inputsystem": "1.19.0"
+      }
+    },
     "jp.yazawa-ichio.dexc-autopilot": {
       "version": "file:../Autopilot",
       "depth": 0,

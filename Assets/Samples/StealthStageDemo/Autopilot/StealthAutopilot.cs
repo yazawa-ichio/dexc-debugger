@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Dexc.Aging;
 using Dexc.Autopilot;
 using UnityEngine;
 
@@ -22,7 +23,16 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 		public void PressRetry() => RetryValue = true;
 	}
 
-	/// <summary>Puts the autopilot into the game: its virtual pad, its bots and the door tools reach them through.</summary>
+	/// <summary>The game as the definitions of Dexc Aging see it. They read the game through it and change nothing.</summary>
+	public sealed class StealthAgingContext : AgingContext<StealthAgingContext>
+	{
+		public StealthStageDemoController Game => StealthStageDemoController.Instance;
+	}
+
+	/// <summary>
+	/// Puts the autopilot into the game: its virtual pad, its bots and the door tools reach them through. Started with
+	/// -dexc-aging-directory, the pad is driven by Dexc Aging in place of a bot: the server takes one host.
+	/// </summary>
 	public sealed class StealthAutopilot : MonoBehaviour
 	{
 		private const string BotEntry = "StealthBot.Entry";
@@ -31,6 +41,7 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 		private StealthAutopilotGamepad m_Gamepad;
 		private AutopilotRunner<StealthContext> m_Runner;
 		private AutopilotServer m_Server;
+		private AgingRunner<StealthAgingContext> m_Aging;
 		private StealthStageState m_LastState;
 		private int m_StagesCleared;
 
@@ -47,12 +58,25 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 			m_Gamepad = StealthAutopilotGamepad.Create();
 			m_Runner = new AutopilotRunner<StealthContext>(m_Context, BotEntry, CreateBackends());
 			m_Runner.StatusRequested += AddGameStatus;
-			m_Server = AutopilotServer.TryStart(m_Runner);
+			if (AutopilotServer.ReadArgument("-dexc-aging-directory") != null)
+				StartAging();
+			m_Server = AutopilotServer.TryStart(m_Aging != null ? (IAutopilotHost)m_Aging : m_Runner);
+			if (m_Server != null)
+				m_Aging?.Attach(m_Server);
+		}
+
+		/// <summary>Hands the pad to Dexc Aging. From here no bot runs.</summary>
+		public AgingRunner<StealthAgingContext> StartAging()
+		{
+			if (m_Aging == null)
+				m_Aging = new AgingRunner<StealthAgingContext>(new StealthAgingContext(), m_Gamepad, new ILRuntimeBackend(new AgingILRuntimeSetup<StealthAgingContext>()));
+			return m_Aging;
 		}
 
 		private void OnDestroy()
 		{
 			m_Server?.Dispose();
+			m_Aging?.Dispose();
 			m_Runner.Unload();
 		}
 
@@ -88,6 +112,12 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 			var game = StealthStageDemoController.Instance;
 			if (game == null)
 				return;
+			if (m_Aging != null)
+			{
+				m_Aging.Tick();
+				return;
+			}
+
 			if (game.State != m_LastState)
 			{
 				if (game.State == StealthStageState.StageCleared || game.State == StealthStageState.AllStagesComplete)

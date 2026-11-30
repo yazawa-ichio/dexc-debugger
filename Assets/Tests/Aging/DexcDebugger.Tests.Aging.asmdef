@@ -1,0 +1,30 @@
+{
+  "name": "DexcDebugger.Tests.Aging",
+  "rootNamespace": "DexcDebugger.Tests.Aging",
+  "references": [
+    "Dexc.Aging",
+    "Dexc.Aging.Backend.ILRuntime",
+    "Dexc.Autopilot",
+    "Dexc.Autopilot.Backend.ILRuntime",
+    "Dexc.Autopilot.ILRuntime",
+    "Dexc.Runtime",
+    "Unity.InputSystem"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS",
+    "!DISABLE_DEXC_DEBUGGER"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false,
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ]
+}

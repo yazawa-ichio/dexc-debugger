@@ -4,6 +4,8 @@
   "references": [
     "DexcDebugger.Samples.StealthStageDemo.Gameplay",
     "Unity.InputSystem",
+    "Dexc.Aging",
+    "Dexc.Aging.Backend.ILRuntime",
     "Dexc.Autopilot",
     "Dexc.Autopilot.ILRuntime",
     "Dexc.Autopilot.Backend.ILRuntime",
