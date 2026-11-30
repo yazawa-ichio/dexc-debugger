@@ -220,6 +220,14 @@
       "source": "embedded",
       "dependencies": {}
     },
+    "jp.yazawa-ichio.dexc-navigation": {
+      "version": "file:../Navigation",
+      "depth": 0,
+      "source": "local",
+      "dependencies": {
+        "com.unity.modules.physics": "1.0.0"
+      }
+    },
     "com.unity.modules.accessibility": {
       "version": "1.0.0",
       "depth": 0,
