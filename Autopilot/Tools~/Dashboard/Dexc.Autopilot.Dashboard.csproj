@@ -13,6 +13,8 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Compiler\Dexc.Autopilot.Compiler.csproj" />
     <InternalsVisibleTo Include="Dexc.Autopilot.Dashboard.Tests" />
+    <InternalsVisibleTo Include="Dexc.Aging.Control" />
+    <InternalsVisibleTo Include="Dexc.Aging.Control.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- The .proto of the version Dexc Telemetry follows, read the same way as its CLI. -->

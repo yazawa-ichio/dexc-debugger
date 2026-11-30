@@ -28,6 +28,12 @@ namespace Dexc.Autopilot.Compiler
 		public string Project { get; set; }
 		public string Editor { get; set; }
 
+		/// <summary>
+		/// A Unity project whose Editor stands in for the Player: the build is that Editor in Play Mode. A tool cannot pass
+		/// Play Mode a command line, so the arguments go in a file under the project's Temp, which the server reads.
+		/// </summary>
+		public string PlayMode { get; set; }
+
 		/// <summary>The commit the build was made from, if the one who added it said. It goes into the telemetry of the build.</summary>
 		public string Commit { get; set; }
 	}
@@ -178,7 +184,7 @@ namespace Dexc.Autopilot.Compiler
 			var build = workspace.File.Builds[name];
 			var state = workspace.State(name);
 			var sources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-			var managed = FindManaged(build.Player);
+			var managed = build.PlayMode != null ? null : FindManaged(build.Player);
 			if (build.References == WorkspaceBuild.Dlls && build.Editor == null)
 				throw new InvalidOperationException("--dlls needs --editor: assemblies from before a build refer to a netstandard the Player does not have.");
 			if (managed != null)
@@ -293,9 +299,12 @@ namespace Dexc.Autopilot.Compiler
 	internal sealed class WorkspacePlayer
 	{
 		private const int StartSeconds = 30;
+		private const int PlayModeStartSeconds = 300;
+		private const string LaunchFileName = "DexcAutopilotLaunch.txt";
 		private const int CloseSeconds = 10;
 
 		private readonly Workspace m_Workspace;
+		private List<string> m_More = new List<string>();
 
 		public WorkspacePlayer(Workspace workspace, string name)
 		{
@@ -317,7 +326,26 @@ namespace Dexc.Autopilot.Compiler
 		/// <summary>The folder the Player writes its telemetry in, its own even when builds share a product name.</summary>
 		public string TelemetryFolder => Path.Combine(State, "telemetry");
 
-		public bool IsRunning => FindProcess() != null;
+		/// <summary>Null for a Player. For an Editor, the file its Play Mode reads its arguments from.</summary>
+		private string LaunchFile
+		{
+			get
+			{
+				var project = m_Workspace.File.Builds[Name].PlayMode;
+				return project != null ? Path.Combine(project, "Temp", LaunchFileName) : null;
+			}
+		}
+
+		/// <summary>An Editor counts as running from ws start to ws stop, in Play Mode or not: asking it is what tells.</summary>
+		public bool IsRunning => LaunchFile != null ? File.Exists(LaunchFile) && File.Exists(TokenFile) : FindProcess() != null;
+
+		/// <summary>Keeps what ws eval ran and when, so that results from around it are not taken as verified.</summary>
+		public void RecordEval(string snippet)
+		{
+			Directory.CreateDirectory(State);
+			var entry = new JsonObject { ["time"] = DateTime.UtcNow.ToString("o"), ["snippet"] = snippet };
+			File.AppendAllLines(Path.Combine(State, "eval.jsonl"), new[] { entry.ToJsonString() });
+		}
 
 		public JsonObject Status()
 		{
@@ -330,15 +358,23 @@ namespace Dexc.Autopilot.Compiler
 		public JsonObject Send(string operation, byte[] payload) => new PlayerLink(TokenFile, int.Parse(Port)).Send(operation, payload);
 
 		/// <param name="seed">Put into the telemetry of the run as dexc.seed, for the bot or the game to read the same way.</param>
-		public void Start(bool headless, string seed)
+		/// <param name="more">Arguments another tool adds for the game, such as where Dexc Aging writes its record.</param>
+		public void Start(bool headless, string seed, IEnumerable<string> more = null)
 		{
 			if (IsRunning)
 				return;
+			m_More = more?.ToList() ?? new List<string>();
 			Directory.CreateDirectory(State);
 			var port = FreePort();
 			var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 			File.WriteAllText(TokenFile, token);
 			File.WriteAllText(PortFile, port.ToString());
+			if (LaunchFile != null)
+			{
+				StartPlayMode(token, port, seed);
+				return;
+			}
+
 			// Through the shell, so the Player inherits no handles: a caller reading this output would wait for the Player to exit.
 			var start = new ProcessStartInfo(m_Workspace.File.Builds[Name].Player) { UseShellExecute = true };
 			var display = headless ? new[] { "-batchmode" } : new[] { "-screen-fullscreen", "0", "-screen-width", "1024", "-screen-height", "640" };
@@ -350,6 +386,8 @@ namespace Dexc.Autopilot.Compiler
 			// Dexc QA starts on its own with it, so that defects are found from the first frame.
 			start.ArgumentList.Add("-dexc-qa-directory");
 			start.ArgumentList.Add(QAFolder);
+			foreach (var argument in m_More)
+				start.ArgumentList.Add(argument);
 			using (var process = Process.Start(start))
 				File.WriteAllText(ProcessFile, process.Id.ToString());
 			var clock = Stopwatch.StartNew();
@@ -371,8 +409,45 @@ namespace Dexc.Autopilot.Compiler
 			}
 		}
 
+		/// <summary>
+		/// Leaves the arguments where the Editor's Play Mode reads them, and waits for it to answer. Entering Play Mode is
+		/// left to whoever has the Editor: this only says what it is waiting for.
+		/// </summary>
+		private void StartPlayMode(string token, int port, string seed)
+		{
+			var arguments = new List<string> { "-dexc-autopilot-token", token, "-dexc-autopilot-port", port.ToString() };
+			arguments.AddRange(TelemetryArguments(seed));
+			arguments.Add("-dexc-qa-directory");
+			arguments.Add(QAFolder);
+			arguments.AddRange(m_More);
+			Directory.CreateDirectory(Path.GetDirectoryName(LaunchFile));
+			File.WriteAllLines(LaunchFile, arguments);
+			Console.Error.WriteLine(Name + ": waiting for Play Mode in " + m_Workspace.File.Builds[Name].PlayMode);
+			var clock = Stopwatch.StartNew();
+			while (true)
+			{
+				try
+				{
+					Status();
+					return;
+				}
+				catch (Exception exception) when (exception is IOException || exception is SocketException)
+				{
+					if (clock.Elapsed.TotalSeconds > PlayModeStartSeconds)
+					{
+						Stop();
+						throw new InvalidOperationException(Name + " did not answer. Enter Play Mode after ws start.");
+					}
+
+					Thread.Sleep(500);
+				}
+			}
+		}
+
 		public void Stop()
 		{
+			if (LaunchFile != null)
+				File.Delete(LaunchFile);
 			using var process = FindProcess();
 			if (process != null)
 			{
@@ -463,6 +538,7 @@ namespace Dexc.Autopilot.Compiler
 	/// <summary>
 	///   ws init dir [--using a,b] [--publicize a,b]
 	///   ws add name player [--dlls a,b] [--csproj file] [--editor dir] [--commit sha]
+	///   ws add name --play-mode project --editor dir        the Editor of the project in Play Mode, in place of a Player
 	///   ws remove name
 	///   ws refs | start [--headless] [--seed n] | stop | status | watch      [--build a,b]
 	///   ws telemetry start [--watch a,b] [--upload [--endpoint url]] | capture frames [--profiler] | pull | stop   [--build a,b]
@@ -526,7 +602,11 @@ namespace Dexc.Autopilot.Compiler
 					case "bot":
 						return ForEach(players, player => Bot(workspace, player, options, compilerPort));
 					case "eval":
-						return ForEach(Running(players), player => Eval(workspace, player, arguments[2], options, compilerPort));
+						return ForEach(Running(players), player =>
+						{
+							player.RecordEval(arguments[2]);
+							return Eval(workspace, player, arguments[2], options, compilerPort);
+						});
 					case "watch":
 						return Watch(workspace, players, options, compilerPort);
 					default:
@@ -709,8 +789,15 @@ namespace Dexc.Autopilot.Compiler
 		{
 			var workspace = Workspace.Find();
 			var name = arguments[2];
-			var build = new WorkspaceBuild { Player = FindExecutable(Path.GetFullPath(arguments[3])) };
+			var build = new WorkspaceBuild();
 			var folders = List(options, "dlls").Select(Path.GetFullPath).ToList();
+			if (options.Has("play-mode"))
+			{
+				build.PlayMode = Path.GetFullPath(options.Value("play-mode", null));
+				folders.Insert(0, Path.Combine(build.PlayMode, "Library", "ScriptAssemblies"));
+			}
+			else
+				build.Player = FindExecutable(Path.GetFullPath(arguments[3]));
 			if (folders.Count > 0)
 			{
 				build.References = WorkspaceBuild.Dlls;

@@ -20,6 +20,13 @@ namespace Dexc.Autopilot
 	/// so a build run the normal way listens on nothing. What it accepts is code, so the token is not optional.
 	/// Requests wait for the main thread, where everything they touch lives.
 	/// </summary>
+	/// <summary>Operations another package adds to the server, under a prefix of its own.</summary>
+	public interface IAutopilotOperations
+	{
+		/// <summary>Handles one operation whose name starts with the prefix it was added under. Called on the main thread.</summary>
+		IDictionary<string, object> Handle(string operation, byte[] payload);
+	}
+
 	public sealed class AutopilotServer : IDisposable
 	{
 		private const int DefaultPort = 7890;
@@ -47,6 +54,7 @@ namespace Dexc.Autopilot
 		private readonly string m_Token;
 		private readonly IAutopilotHost m_Host;
 		private readonly List<Kept> m_Kept = new List<Kept>();
+		private readonly Dictionary<string, IAutopilotOperations> m_Operations = new Dictionary<string, IAutopilotOperations>();
 
 		private AutopilotServer(IAutopilotHost host, string token, int port)
 		{
@@ -66,6 +74,25 @@ namespace Dexc.Autopilot
 			var port = ReadArgument("-dexc-autopilot-port");
 			return new AutopilotServer(host, token, port != null ? int.Parse(port, CultureInfo.InvariantCulture) : DefaultPort);
 		}
+
+		/// <summary>
+		/// The value that follows a name on the command line. In the Editor, where a tool cannot pass a command line to Play
+		/// Mode, the lines of <see cref="EditorLaunchFile"/> are read as more arguments.
+		/// </summary>
+		/// <returns>Null when the name is not there.</returns>
+		public static string ReadArgument(string name)
+		{
+			var found = Find(Environment.GetCommandLineArgs(), name);
+			if (found != null || !Application.isEditor || !File.Exists(EditorLaunchFile))
+				return found;
+			return Find(File.ReadAllLines(EditorLaunchFile), name);
+		}
+
+		/// <summary>Relative to the project. A tool writes it before it starts Play Mode, one argument on each line.</summary>
+		public const string EditorLaunchFile = "Temp/DexcAutopilotLaunch.txt";
+
+		/// <summary>Lets another package take the operations whose name starts with "prefix:".</summary>
+		public void AddOperations(string prefix, IAutopilotOperations operations) => m_Operations.Add(prefix, operations);
 
 		public void Pump()
 		{
@@ -105,6 +132,8 @@ namespace Dexc.Autopilot
 			if (request.Operation == "graph")
 				return m_Host.Graph();
 			var parts = request.Operation.Split(':');
+			if (m_Operations.TryGetValue(parts[0], out var operations))
+				return operations.Handle(request.Operation, request.Payload);
 			if (parts[0] == "answer")
 			{
 				if (parts.Length != 3 || (parts[2] != "human" && parts[2] != "agent") || request.Payload == null)
@@ -212,9 +241,8 @@ namespace Dexc.Autopilot
 			}
 		}
 
-		private static string ReadArgument(string name)
+		private static string Find(string[] arguments, string name)
 		{
-			var arguments = Environment.GetCommandLineArgs();
 			for (var index = 0; index + 1 < arguments.Length; index++)
 			{
 				if (arguments[index] == name)

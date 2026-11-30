@@ -19,5 +19,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Dexc.Autopilot.Dashboard" />
     <InternalsVisibleTo Include="Dexc.Autopilot.Dashboard.Tests" />
+    <InternalsVisibleTo Include="Dexc.Aging.Control" />
+    <InternalsVisibleTo Include="Dexc.Aging.Control.Tests" />
   </ItemGroup>
 </Project>

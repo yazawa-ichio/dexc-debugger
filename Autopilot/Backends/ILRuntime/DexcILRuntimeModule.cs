@@ -9,6 +9,14 @@ using ILRuntimeDomain = ILRuntime.Runtime.Enviorment.AppDomain;
 
 namespace Dexc.Autopilot
 {
+	/// <summary>
+	/// What another package registers on each domain, such as the adaptors for the interfaces its interpreted classes implement.
+	/// </summary>
+	public interface IILRuntimeSetup
+	{
+		void Prepare(ILRuntimeDomain domain);
+	}
+
 	/// <summary>The VM that runs ordinary C#. Each assembly gets a domain of its own, so one that breaks takes nothing with it.</summary>
 	public sealed class ILRuntimeBackend : IAutopilotBackend
 	{
@@ -16,9 +24,13 @@ namespace Dexc.Autopilot
 		private const long StepLimit = 50_000_000;
 
 		private readonly Action<DelegateManager> m_Delegates;
+		private readonly IILRuntimeSetup m_Setup;
 
 		/// <param name="delegates">Registers the delegate types compiled code receives from a bot.</param>
 		public ILRuntimeBackend(Action<DelegateManager> delegates = null) => m_Delegates = delegates;
+
+		/// <param name="setup">Prepares each domain before an assembly is loaded into it.</param>
+		public ILRuntimeBackend(IILRuntimeSetup setup) => m_Setup = setup;
 
 		public string Name => "ilruntime";
 
@@ -29,6 +41,7 @@ namespace Dexc.Autopilot
 			domain.RegisterCrossBindingAdaptor(new IAsyncStateMachineClassInheritanceAdaptor());
 			domain.RegisterCrossBindingAdaptor(new CoroutineAdaptor());
 			m_Delegates?.Invoke(domain.DelegateManager);
+			m_Setup?.Prepare(domain);
 			domain.LoadAssembly(image);
 			return new Module(domain, image, new List<string>(domain.FindMissingMembers()));
 		}
