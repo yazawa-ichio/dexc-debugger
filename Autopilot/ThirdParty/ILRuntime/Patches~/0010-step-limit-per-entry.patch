@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: yazawa-ichio <yazawa922473@gmail.com>
+Subject: [PATCH] ILRuntime の命令数の上限を、ホストからの呼び出しごとに数え直す
+
+上限を数え直すのは Run だけだった。アダプターと delegate は BeginInvoke から入るので、読み込んでからの累計で数えられ、
+長く動かすと、正しいコードが上限で止まった。
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+
+diff --git a/ILRuntime/Runtime/Enviorment/AppDomain.cs b/ILRuntime/Runtime/Enviorment/AppDomain.cs
+--- a/ILRuntime/Runtime/Enviorment/AppDomain.cs
++++ b/ILRuntime/Runtime/Enviorment/AppDomain.cs
+@@ -1595,6 +1595,8 @@ namespace ILRuntime.Runtime.Enviorment
+         {
+             if (m is ILMethod)
+             {
++                // Dexc: an adaptor or a delegate enters here, not through Run, so the limit is counted per entry here too.
++                StepsLeft = StepLimit;
+                 ILIntepreter inteptreter = RequestILIntepreter();
+                 return new InvocationContext(inteptreter, (ILMethod)m);
+             }

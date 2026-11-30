@@ -1595,6 +1595,8 @@ namespace ILRuntime.Runtime.Enviorment
         {
             if (m is ILMethod)
             {
+                // Dexc: an adaptor or a delegate enters here, not through Run, so the limit is counted per entry here too.
+                StepsLeft = StepLimit;
                 ILIntepreter inteptreter = RequestILIntepreter();
                 return new InvocationContext(inteptreter, (ILMethod)m);
             }
