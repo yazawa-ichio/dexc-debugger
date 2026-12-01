@@ -475,6 +475,34 @@ namespace DexcDebugger.Tests.Navigation
 		}
 
 		[Test]
+		public void Pathfinder_StartingOnASlopeOrOnStairs_StartsBesideThePosition()
+		{
+			var goal = s_Origin + new Vector3(1.25f, 0.4f, 4.25f);
+			var region = new Bounds(s_Origin + new Vector3(8f, 2f, 4f), new Vector3(15.9f, 7.9f, 7.9f));
+
+			// A floor, a ramp of 20 degrees up from it, and a level stretch at the top.
+			Box(new Vector3(8f, -0.6f, 4f), new Vector3(16f, 1f, 8f));
+			Box(new Vector3(6f, 1.13f, 4f), new Vector3(8f, 0.5f, 3f)).transform.rotation = Quaternion.Euler(0f, 0f, 20f);
+			Box(new Vector3(11.8f, 2.4f, 4f), new Vector3(4.4f, 0.5f, 3f));
+			var onTheRamp = StartsAlong(Collect(region, new GroundSurveyor(4)), goal, 2.6f, 13.5f, 0.23f);
+			Assert.Greater(onTheRamp, 0, "No position on the ramp lay in a cell that cannot be passed.");
+
+			// Stairs whose steps are lower than a cell and do not line up with the cells.
+			TearDown();
+			Box(new Vector3(8f, -0.6f, 4f), new Vector3(16f, 1f, 8f));
+			for (var step = 0; step < 8; step++)
+			{
+				var from = 3f + step * 0.7f;
+				var to = step < 7 ? 9f : 14f;
+				var top = (step + 1) * 0.3f - 0.1f;
+				Box(new Vector3((from + to) * 0.5f, (top - 0.1f) * 0.5f, 4f), new Vector3(to - from, top + 0.1f, 3f));
+			}
+
+			var onTheStairs = StartsAlong(Collect(region, new GroundSurveyor(4)), goal, 2.5f, 13.5f, 0.19f);
+			Assert.Greater(onTheStairs, 0, "No position on the stairs lay in a cell that cannot be passed.");
+		}
+
+		[Test]
 		public void RouteGraph_TakesTheShorterWay_AlongTheCurve()
 		{
 			var graph = new RouteGraph();
@@ -698,6 +726,33 @@ namespace DexcDebugger.Tests.Navigation
 					m_Hits.Dispose();
 				}
 			}
+		}
+
+		// Starts a search from positions on the ground along a line, half a metre above the feet as a walker hands them
+		// over. Every search must find the route, and start within a metre of the position and within a cell and a half
+		// of its height. Returns how many positions lay in a cell that cannot be passed.
+		int StartsAlong(VoxelMap map, Vector3 goal, float fromX, float toX, float step)
+		{
+			var finder = new VoxelPathfinder(map);
+			var notPassable = 0;
+			for (var x = fromX; x <= toX; x += step)
+			{
+				Assert.IsTrue(Physics.Raycast(s_Origin + new Vector3(x, 8f, 4.1f), Vector3.down, out var hit, 20f));
+				var position = hit.point + Vector3.up * 0.5f;
+				if (map.ValueAt(map.CellAt(position, map.Depth)) != VoxelSurveyor.Passable)
+				{
+					notPassable++;
+				}
+
+				finder.Begin(position, goal);
+				finder.Continue(null);
+				Assert.AreEqual(VoxelPathStatus.Found, finder.Result.Status, "at x " + x);
+				var start = finder.Result.Points[0] - position;
+				Assert.Less(new Vector2(start.x, start.z).magnitude, 1f, "at x " + x);
+				Assert.Less(Mathf.Abs(start.y), 0.76f, "at x " + x);
+			}
+
+			return notPassable;
 		}
 
 		static NavigationSettings Settings()

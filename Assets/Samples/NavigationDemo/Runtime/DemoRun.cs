@@ -109,7 +109,149 @@ namespace DexcDebugger.Samples.NavigationDemo
 
 			Routes(report, "surveyor that asks physics", map);
 			Routes(report, "surveyor that reads the states", fromStates);
+			report.AppendLine("  where a search starts, for positions on the ground (surveyor that asks physics)");
+			Starts(report, "open ground with boxes", map, settings, new Rect(-22f, -12f, 14f, 14f), 0.37f);
+			Starts(report, "the ramp", map, settings, new Rect(23.2f, -47.2f, 3.6f, 12.6f), 0.23f);
+			Starts(report, "the terrain", map, settings, new Rect(16.4f, 16.4f, 31.2f, 31.2f), 0.74f);
 			surveyor.Dispose();
+		}
+
+		// For positions on the ground of an area: whether the cell of the position can be passed, and if not, where the
+		// search starts instead. The position handed to a search is half a metre above the feet, as in the walks.
+		static void Starts(StringBuilder report, string name, VoxelMap map, NavigationSettings settings, Rect area, float step)
+		{
+			var finder = new VoxelPathfinder(map);
+			var level = map.Depth;
+			var samples = 0;
+			var direct = 0;
+			var moved = 0;
+			var none = 0;
+			var noneWithOneInSight = 0;
+			var noneThatTheOldWayStarted = 0;
+			var pastANearerCell = 0;
+			var farthest = 0f;
+			var highest = 0f;
+			var total = 0f;
+			var examples = new StringBuilder();
+			var tooSteep = 0;
+			var steepest = 0f;
+			var steepestMoved = 0f;
+			for (var z = area.yMin; z <= area.yMax; z += step)
+			{
+				for (var x = area.xMin; x <= area.xMax; x += step)
+				{
+					if (!Physics.Raycast(new Vector3(x, 20f, z), Vector3.down, out var hit, 40f, settings.LayerMask, QueryTriggerInteraction.Ignore))
+					{
+						continue;
+					}
+
+					if (hit.normal.y < 0.5f)
+					{
+						tooSteep++;
+						continue;
+					}
+
+					var slope = Mathf.Acos(Mathf.Clamp01(hit.normal.y)) * Mathf.Rad2Deg;
+					steepest = Mathf.Max(steepest, slope);
+					samples++;
+					var from = hit.point + s_Feet;
+					var cell = map.CellAt(from, level);
+					if (map.ValueAt(cell) == VoxelSurveyor.Passable)
+					{
+						direct++;
+						continue;
+					}
+
+					// The nearest cell that can be passed, with and without a clear line to it, and within the two
+					// cells the start was looked for in before.
+					var nearest = float.MaxValue;
+					var nearestInSight = float.MaxValue;
+					var withinTwo = false;
+					for (var dx = -8; dx <= 8; dx++)
+					{
+						for (var dy = -2; dy <= 2; dy++)
+						{
+							for (var dz = -8; dz <= 8; dz++)
+							{
+								var candidate = cell + new Vector3Int(dx, dy, dz);
+								if (map.ValueAt(candidate) != VoxelSurveyor.Passable)
+								{
+									continue;
+								}
+
+								var centre = map.CellCenter(candidate, level);
+								var distance = (centre - from).magnitude;
+								nearest = Mathf.Min(nearest, distance);
+								withinTwo |= Mathf.Abs(dx) <= 2 && Mathf.Abs(dz) <= 2;
+								if (distance < nearestInSight && !Physics.Linecast(from, centre, settings.LayerMask, QueryTriggerInteraction.Ignore))
+								{
+									nearestInSight = distance;
+								}
+							}
+						}
+					}
+
+					finder.Begin(from, s_Start + s_Feet);
+					finder.Continue(null);
+					if (finder.Result.Points.Count == 0)
+					{
+						none++;
+						if (nearestInSight < float.MaxValue)
+						{
+							noneWithOneInSight++;
+						}
+
+						if (withinTwo)
+						{
+							noneThatTheOldWayStarted++;
+						}
+
+						if (none <= 4)
+						{
+							examples.AppendLine(Line("      no route from ({0:F2}, {1:F2}, {2:F2}): nearest passable {3:F2}, nearest in sight {4:F2}, state of the cell {5}", from.x, from.y, from.z, nearest == float.MaxValue ? -1f : nearest, nearestInSight == float.MaxValue ? -1f : nearestInSight, map.StateAt(cell, level)));
+						}
+
+						continue;
+					}
+
+					moved++;
+					steepestMoved = Mathf.Max(steepestMoved, slope);
+					var start = finder.Result.Points[0];
+					var offset = (start - from).magnitude;
+					total += offset;
+					farthest = Mathf.Max(farthest, offset);
+					highest = Mathf.Max(highest, Mathf.Abs(start.y - from.y));
+					if (offset > nearest + 0.01f)
+					{
+						pastANearerCell++;
+						if (pastANearerCell <= 4)
+						{
+							examples.AppendLine(Line("      past a nearer cell at ({0:F2}, {1:F2}, {2:F2}): started {3:F2} away, nearest passable {4:F2}", from.x, from.y, from.z, offset, nearest));
+						}
+					}
+				}
+			}
+
+			report.AppendLine(
+				Line(
+					"    {0}: positions={1} cellPassable={2} startMoved={3} (mean {4:F2} m, farthest {5:F2} m, most up or down {6:F2} m, pastANearerCell={7}) noRoute={8} (ofThose: aStartInSight={9}, startedBefore={10}) steepestDegrees={11:F1} steepestWhereMovedDegrees={12:F1} leftOutAsSteeperThan60Degrees={13}",
+					name,
+					samples,
+					direct,
+					moved,
+					moved > 0 ? total / moved : 0f,
+					farthest,
+					highest,
+					pastANearerCell,
+					none,
+					noneWithOneInSight,
+					noneThatTheOldWayStarted,
+					steepest,
+					steepestMoved,
+					tooSteep
+				)
+			);
+			report.Append(examples);
 		}
 
 		static void Routes(StringBuilder report, string name, VoxelMap map)
