@@ -167,5 +167,18 @@ namespace DexcDebugger.Samples.NavigationDemo
 			Box("TrapWingA", centre + right * 4f - heading * 2f + Vector3.up * 1.5f, new Vector3(0.5f, 3f, 4f), rotation);
 			Box("TrapWingB", centre - right * 4f - heading * 2f + Vector3.up * 1.5f, new Vector3(0.5f, 3f, 4f), rotation);
 		}
+
+		/// <summary>Takes away what <see cref="BuildTrap"/> added, if anything.</summary>
+		public static void RemoveTrap()
+		{
+			foreach (var name in new[] { "TrapWall", "TrapWingA", "TrapWingB" })
+			{
+				var part = GameObject.Find(name);
+				if (part != null)
+				{
+					Object.DestroyImmediate(part);
+				}
+			}
+		}
 	}
 }

@@ -39,6 +39,7 @@ namespace DexcDebugger.Samples.NavigationDemo
 			report.AppendLine("world: colliders=" + colliders);
 
 			MeasureWholeWorld(report);
+			DemoBatchedQueries.Measure(report, DemoWorld.Bounds);
 			DemoWorld.BuildExtras();
 			Physics.SyncTransforms();
 			MeasureNear(report);
@@ -52,32 +53,69 @@ namespace DexcDebugger.Samples.NavigationDemo
 			report.AppendLine();
 			report.AppendLine("whole world collected at once (smallest cell 0.5)");
 			var settings = new NavigationSettings();
-			var map = new VoxelMap(settings);
+			var ability = new MoveAbility();
+			var plain = new VoxelMap(settings);
 			var watch = Stopwatch.StartNew();
+			plain.Request(DemoWorld.Bounds, plain.Depth);
+			plain.Step(new WorkBudget(double.PositiveInfinity));
+			watch.Stop();
+			report.AppendLine(Line("  collection, no surveyor (every free cell passes): queries={0} ms={1:F1}", plain.QueryCount, watch.Elapsed.TotalMilliseconds));
+
+			var fromStates = new VoxelMap(settings, new VoxelGroundSurveyor(4, 1));
+			watch = Stopwatch.StartNew();
+			fromStates.Request(DemoWorld.Bounds, fromStates.Depth);
+			fromStates.Step(new WorkBudget(double.PositiveInfinity));
+			watch.Stop();
+			report.AppendLine(Line("  collection, surveyor that reads the states: queries={0} ms={1:F1}", fromStates.QueryCount, watch.Elapsed.TotalMilliseconds));
+
+			var surveyor = new ProbedGroundSurveyor(ability, settings.LayerMask);
+			var map = new VoxelMap(settings, surveyor);
+			watch = Stopwatch.StartNew();
 			map.Request(DemoWorld.Bounds, map.Depth);
 			map.Step(new WorkBudget(double.PositiveInfinity));
 			watch.Stop();
-			report.AppendLine(Line("  collection: queries={0} ms={1:F1}", map.QueryCount, watch.Elapsed.TotalMilliseconds));
+			report.AppendLine(Line("  collection, surveyor that asks physics in batches: queries={0} ms={1:F1} cellsAsked={2} batches={3}", map.QueryCount, watch.Elapsed.TotalMilliseconds, surveyor.QueryCount, surveyor.BatchCount));
 
-			var sliced = new VoxelMap(settings);
-			var budget = new WorkBudget(2.0);
-			sliced.Request(DemoWorld.Bounds, sliced.Depth);
-			while (!sliced.Step(budget))
+			foreach (var wait in new[] { false, true })
 			{
+				var slicedSurveyor = new ProbedGroundSurveyor(ability, settings.LayerMask) { WaitForCompletion = wait };
+				var sliced = new VoxelMap(settings, slicedSurveyor);
+				var budget = new WorkBudget(2.0);
+				var waited = new Stopwatch();
+				sliced.Request(DemoWorld.Bounds, sliced.Depth);
+				while (!sliced.Step(budget))
+				{
+					// The rest of a frame: by the next frame the batch is done.
+					waited.Start();
+					slicedSurveyor.Wait();
+					waited.Stop();
+				}
+
+				report.AppendLine(Line("  collection within 2 ms a call, batches {0}: calls={1} longest={2:F2} worked={3:F1} queries={4} cellsAsked={5} batches={6} betweenCallsMs={7:F1}", wait ? "waited for" : "not waited for", budget.Slices, budget.LongestSliceMilliseconds, budget.WorkedMilliseconds, sliced.QueryCount, slicedSurveyor.QueryCount, slicedSurveyor.BatchCount, waited.Elapsed.TotalMilliseconds));
+				slicedSurveyor.Dispose();
 			}
 
-			report.AppendLine(Line("  collection within 2 ms a call: calls={0} longest={1:F2} worked={2:F1} queries={3}", budget.Slices, budget.LongestSliceMilliseconds, budget.WorkedMilliseconds, sliced.QueryCount));
-
-			var forced = new VoxelMap(settings);
+			var forcedSurveyor = new ProbedGroundSurveyor(ability, settings.LayerMask);
+			var forced = new VoxelMap(settings, forcedSurveyor);
 			var forcedBudget = new WorkBudget(2.0, 100.0);
 			forced.Request(DemoWorld.Bounds, forced.Depth);
 			while (!forced.Step(forcedBudget))
 			{
+				forcedSurveyor.Wait();
 			}
 
 			report.AppendLine(Line("  collection within 2 ms a call, to the end after 100 ms: calls={0} longest={1:F2} worked={2:F1} queries={3}", forcedBudget.Slices, forcedBudget.LongestSliceMilliseconds, forcedBudget.WorkedMilliseconds, forced.QueryCount));
+			forcedSurveyor.Dispose();
 
-			var rule = new GroundedRule(4, 1);
+			Routes(report, "surveyor that asks physics", map);
+			Routes(report, "surveyor that reads the states", fromStates);
+			surveyor.Dispose();
+		}
+
+		static void Routes(StringBuilder report, string name, VoxelMap map)
+		{
+			report.AppendLine("  routes, " + name);
+			Stopwatch watch;
 			var targets = new[]
 			{
 				new KeyValuePair<string, Vector3>("across", s_Across),
@@ -90,7 +128,7 @@ namespace DexcDebugger.Samples.NavigationDemo
 			{
 				var finder = new VoxelPathfinder(map);
 				watch = Stopwatch.StartNew();
-				finder.Begin(s_Start + s_Feet, target.Value + s_Feet, rule);
+				finder.Begin(s_Start + s_Feet, target.Value + s_Feet);
 				finder.Continue(null);
 				watch.Stop();
 				var first = watch.Elapsed.TotalMilliseconds;
@@ -99,23 +137,23 @@ namespace DexcDebugger.Samples.NavigationDemo
 				for (var i = 0; i < 3; i++)
 				{
 					watch = Stopwatch.StartNew();
-					finder.Begin(s_Start + s_Feet, target.Value + s_Feet, rule);
+					finder.Begin(s_Start + s_Feet, target.Value + s_Feet);
 					finder.Continue(null);
 					watch.Stop();
 					later = System.Math.Min(later, watch.Elapsed.TotalMilliseconds);
 				}
 
 				var path = finder.Result;
-				report.AppendLine(Line("  route {0}: status={1} length={2:F1} expanded={3} coarseExpanded={4} coarseCellsMeasured={5} firstMs={6:F2} laterMs={7:F2}", target.Key, path.Status, path.Length, path.Expanded, path.CoarseExpanded, measured, first, later));
+				report.AppendLine(Line("    route {0}: status={1} length={2:F1} expanded={3} coarseExpanded={4} coarseCellsMeasured={5} firstMs={6:F2} laterMs={7:F2}", target.Key, path.Status, path.Length, path.Expanded, path.CoarseExpanded, measured, first, later));
 
 				var slicedFinder = new VoxelPathfinder(map);
 				var searchBudget = new WorkBudget(1.0);
-				slicedFinder.Begin(s_Start + s_Feet, target.Value + s_Feet, rule);
+				slicedFinder.Begin(s_Start + s_Feet, target.Value + s_Feet);
 				while (!slicedFinder.Continue(searchBudget))
 				{
 				}
 
-				report.AppendLine(Line("    within 1 ms a call, first time: calls={0} longest={1:F2} worked={2:F1} status={3} length={4:F1}", searchBudget.Slices, searchBudget.LongestSliceMilliseconds, searchBudget.WorkedMilliseconds, slicedFinder.Result.Status, slicedFinder.Result.Length));
+				report.AppendLine(Line("      within 1 ms a call, first time: calls={0} longest={1:F2} worked={2:F1} status={3} length={4:F1}", searchBudget.Slices, searchBudget.LongestSliceMilliseconds, searchBudget.WorkedMilliseconds, slicedFinder.Result.Status, slicedFinder.Result.Length));
 			}
 		}
 
@@ -254,13 +292,24 @@ namespace DexcDebugger.Samples.NavigationDemo
 
 		static void Walk(StringBuilder report, string name, Vector3 start, Vector3 destination, RouteGraph routes, bool trap, string image, float maxSeconds = 180f)
 		{
-			var settings = new NavigationSettings();
-			var map = new VoxelMap(settings);
-			var navigator = new Navigator(map, settings, new GroundedRule(4, 1), routes);
-			var ability = new MoveAbility();
-			var mover = new NearMover(ability);
+			Walk(report, name, start, destination, routes, trap, image, maxSeconds, false);
+			Walk(report, name + " (batches waited for)", start, destination, routes, trap, null, maxSeconds, true);
+		}
 
-			// The rule lets a route rise one cell per step, which can be a ledge of up to a cell. The walker must be able
+		static void Walk(StringBuilder report, string name, Vector3 start, Vector3 destination, RouteGraph routes, bool trap, string image, float maxSeconds, bool wait)
+		{
+			DemoWorld.RemoveTrap();
+			Physics.SyncTransforms();
+			var settings = new NavigationSettings();
+			var ability = new MoveAbility();
+			var surveyor = new ProbedGroundSurveyor(ability, settings.LayerMask) { WaitForCompletion = wait };
+			var map = new VoxelMap(settings, surveyor);
+			var navigator = new Navigator(map, settings, routes);
+			var mover = new NearMover(ability);
+			var betweenFrames = new Stopwatch();
+			var longestBetween = 0.0;
+
+			// A route may rise one cell per step, which can be a ledge of up to a cell. The walker must be able
 			// to get up one, or it stops in front of every such place.
 			mover.Add(new ClimbLedgeKind(1f));
 			var walker = new DemoWalker(ability, Speed, start);
@@ -338,6 +387,15 @@ namespace DexcDebugger.Samples.NavigationDemo
 				{
 					trace.Add(walker.Position);
 				}
+
+				// The rest of the frame. In a game the batch that was handed over runs while the frame goes on, and is
+				// done by the next update. Here the next update follows at once, so the batch is waited for, and the
+				// time is kept apart from the work.
+				var before = betweenFrames.Elapsed.TotalMilliseconds;
+				betweenFrames.Start();
+				surveyor.Wait();
+				betweenFrames.Stop();
+				longestBetween = System.Math.Max(longestBetween, betweenFrames.Elapsed.TotalMilliseconds - before);
 			}
 
 			times.Sort();
@@ -351,6 +409,8 @@ namespace DexcDebugger.Samples.NavigationDemo
 			report.AppendLine(Line("    frames={0} waitingFrames={1} workMsMedian={2:F3} workMs95={3:F3} workMsMax={4:F3} workMsTotal={5:F1}", times.Count, waiting, times[times.Count / 2], times[(int)(times.Count * 0.95)], times[times.Count - 1], total));
 			report.AppendLine(Line("    longestFrame: {0}; framesWithGarbageCollection={1} workMsMaxWithoutOne={2:F3}", longestNote, collectedFrames, longestWithout));
 			report.AppendLine(Line("    searches={0} stuckReports={1} falls={2} climbs={3} mapQueries={4} moverQueries={5}", navigator.SearchCount, stuck, walker.Falls, walker.Climbs, map.QueryCount, mover.QueryCount));
+			report.AppendLine(Line("    cellsAsked={0} batches={1} betweenFramesMsTotal={2:F1} betweenFramesMsMax={3:F3}", surveyor.QueryCount, surveyor.BatchCount, betweenFrames.Elapsed.TotalMilliseconds, longestBetween));
+			surveyor.Dispose();
 			if (image != null)
 			{
 				WriteSlice(map, trace, image);
