@@ -39,7 +39,6 @@ namespace Dexc.Navigation
 		}
 
 		readonly VoxelMap m_Map;
-		readonly IVoxelRule m_Rule;
 		readonly RouteGraph m_Routes;
 		readonly NavigationSettings m_Settings;
 		readonly VoxelPathfinder m_Finder;
@@ -58,11 +57,10 @@ namespace Dexc.Navigation
 		Vector3 m_LastBlocked;
 		bool m_HasLastBlocked;
 
-		public Navigator(VoxelMap map, NavigationSettings settings, IVoxelRule rule, RouteGraph routes = null)
+		public Navigator(VoxelMap map, NavigationSettings settings, RouteGraph routes = null)
 		{
 			m_Map = map;
 			m_Settings = settings;
-			m_Rule = rule;
 			m_Routes = routes;
 			m_Finder = new VoxelPathfinder(map);
 			m_CollectBudget = new WorkBudget(settings.FrameMilliseconds * 0.5);
@@ -235,7 +233,7 @@ namespace Dexc.Navigation
 
 				// A route that is still being followed is carried on from its end. By the time the search is done the
 				// position is no longer where it was when the search started.
-				m_Finder.Begin(m_Path != null ? m_Path[m_Path.Count - 1] : position, goal, m_Rule);
+				m_Finder.Begin(m_Path != null ? m_Path[m_Path.Count - 1] : position, goal);
 				m_SearchBudget = new WorkBudget(m_Settings.FrameMilliseconds * 0.5, m_Settings.ForceAfterMilliseconds);
 				m_Searching = true;
 				SearchCount++;

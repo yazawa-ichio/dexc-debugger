@@ -3,12 +3,6 @@ using UnityEngine;
 
 namespace Dexc.Navigation
 {
-	/// <summary>Says whether a route may pass through a cell of the smallest size. The application supplies it to raise the precision.</summary>
-	public interface IVoxelRule
-	{
-		bool CanPass(VoxelMap map, Vector3Int cell);
-	}
-
 	public enum VoxelPathStatus
 	{
 		/// <summary>The route reaches the destination.</summary>
@@ -17,7 +11,10 @@ namespace Dexc.Navigation
 		/// <summary>The route ends where the collected cells end, on the way to the destination.</summary>
 		Partial,
 
-		/// <summary>The collected cells hold no way on.</summary>
+		/// <summary>
+		/// The collected cells hold no way on, or the destination is collected and closed off: nothing that is still
+		/// unknown borders the cells that reach it.
+		/// </summary>
 		NoRoute,
 	}
 
@@ -38,16 +35,21 @@ namespace Dexc.Navigation
 	}
 
 	/// <summary>
-	/// Finds a route over the cells of a <see cref="VoxelMap"/>. It searches a coarse level first, over links that were
+	/// Finds a route over the cells of a <see cref="VoxelMap"/> that its surveyor called passable. It searches a coarse level first, over links that were
 	/// measured on the smallest cells, and then the smallest cells inside the coarse cells of that route. A coarse cell
 	/// is split into the groups of small cells that reach each other without leaving it; two groups of neighbouring
 	/// coarse cells are linked when one step leads from one to the other. Groups and links are kept, and worked out again
 	/// where the map changed. A search is begun and then continued call by call, each call within a budget.
+	/// <para>
+	/// A step leads to one of the 26 cells around a cell. A step across a corner is only taken when the cells on both
+	/// sides of it can be passed too. The surveyor answers for a cell, not for a direction, so a way that leads from one cell
+	/// to another leads back as well; the search relies on that when it looks from the destination.
+	/// </para>
 	/// </summary>
 	public sealed class VoxelPathfinder
 	{
 		// A coarse cell is this many halvings above the smallest cell: four small cells along each edge.
-		const int Shift = 2;
+		const int Shift = VoxelMap.BlockShift;
 		const int Side = 1 << Shift;
 		const int FineOffset = 1 << 20;
 		const long FineMask = (1L << 21) - 1;
@@ -55,9 +57,24 @@ namespace Dexc.Navigation
 		const long CoarseMask = (1L << 19) - 1;
 		const int LabelShift = 57;
 		const int SnapRadius = 2;
+
+		// How far the start of a search is looked for when the position lies in a cell that is known not to be
+		// passable: to the sides and up or down, in cells. Wider than for the destination, because a start must also be
+		// in plain sight of the position.
+		const int StartRadius = 8;
+		const int StartHeight = 2;
 		const int ExpansionsPerCheck = 32;
 
+		// The estimate of the way left counts a little more than the way gone. Among ways of the same length the search
+		// then goes on with the one that is furthest along, instead of widening all of them in turn.
+		const float EstimateWeight = 1f + 1f / 256f;
+
+		// The steps along the axes come first. They alone decide which cells reach each other; a step across a corner
+		// only shortens the way between cells that reach each other anyway.
+		const int AxisStepCount = 14;
+
 		static readonly Vector3Int[] s_Steps = BuildSteps();
+		static readonly float[] s_StepCosts = BuildStepCosts();
 
 		sealed class Region
 		{
@@ -66,6 +83,10 @@ namespace Dexc.Navigation
 			public List<long>[] Links;
 			public Vector3Int[] Frontier;
 			public bool[] HasFrontier;
+
+			// One bit for each cell that was unknown when the groups were worked out. The edge of what is known is
+			// read from here and not from the map, so that it is from the same moment as the groups.
+			public ulong Unknown;
 			public int BuiltVersion;
 			public int CheckedVersion;
 		}
@@ -74,6 +95,7 @@ namespace Dexc.Navigation
 		{
 			Done,
 			Coarse,
+			GoalSide,
 			Fine,
 		}
 
@@ -83,12 +105,15 @@ namespace Dexc.Navigation
 		readonly MinHeap m_Open = new MinHeap();
 		readonly Dictionary<long, float> m_Cost = new Dictionary<long, float>();
 		readonly Dictionary<long, long> m_From = new Dictionary<long, long>();
+		readonly HashSet<long> m_Closed = new HashSet<long>();
 		readonly HashSet<long> m_Corridor = new HashSet<long>();
 		readonly Stack<Vector3Int> m_Fill = new Stack<Vector3Int>();
+		readonly Stack<long> m_GoalSide = new Stack<long>();
+		readonly List<KeyValuePair<float, Vector3Int>> m_Starts = new List<KeyValuePair<float, Vector3Int>>();
+		readonly HashSet<long> m_GoalSideSeen = new HashSet<long>();
 		readonly bool[] m_Passable = new bool[Side * Side * Side];
 		readonly bool[] m_Unknown = new bool[Side * Side * Side];
 
-		IVoxelRule m_Rule;
 		Stage m_Stage;
 		VoxelPath m_Result = new VoxelPath();
 		int m_SearchVersion;
@@ -117,25 +142,23 @@ namespace Dexc.Navigation
 		/// <summary>How many coarse cells have their groups worked out at the moment.</summary>
 		public int MeasuredCellCount => m_Regions.Count;
 
-		/// <summary>Starts a search. Without a rule, a route may pass through every free cell.</summary>
-		public void Begin(Vector3 from, Vector3 to, IVoxelRule rule)
+		/// <summary>
+		/// Starts a search. When the cell of the starting position cannot be passed, the search starts from the nearest
+		/// cell that can and that is in plain sight of the position; that is found out by asking physics.
+		/// </summary>
+		public void Begin(Vector3 from, Vector3 to)
 		{
-			if (m_Rule != rule)
-			{
-				m_Regions.Clear();
-				m_Rule = rule;
-			}
-
 			m_Result = new VoxelPath();
 			m_SearchVersion = m_Map.Version;
 			m_Open.Clear();
+			m_Closed.Clear();
 			m_Cost.Clear();
 			m_From.Clear();
 			m_HasFrontier = false;
 			m_Stage = Stage.Done;
 			var goalCell = m_Map.CellAt(to, m_Level);
 			m_GoalCoarse = Coarse(goalCell);
-			if (!Snap(m_Map.CellAt(from, m_Level), out m_Start))
+			if (!SnapStart(from, out m_Start))
 			{
 				return;
 			}
@@ -171,6 +194,12 @@ namespace Dexc.Navigation
 				return false;
 			}
 
+			if (m_Stage == Stage.GoalSide && !SearchGoalSide(budget))
+			{
+				budget.EndSlice();
+				return false;
+			}
+
 			if (m_Stage == Stage.Fine && !SearchFine(budget))
 			{
 				budget.EndSlice();
@@ -197,6 +226,12 @@ namespace Dexc.Navigation
 
 				worked = true;
 				var current = m_Open.Pop();
+				if (!m_Closed.Add(current))
+				{
+					// Queued more than once, and done with already.
+					continue;
+				}
+
 				var coarse = CoarseOf(current);
 				var label = LabelOfNode(current);
 				var region = RegionOf(coarse);
@@ -239,29 +274,95 @@ namespace Dexc.Navigation
 				for (var i = 0; i < links.Count; i++)
 				{
 					var next = links[i];
-					var nextCost = cost + 1f;
-					if (m_Cost.TryGetValue(next, out var known) && known <= nextCost)
+					var nextCoarse = CoarseOf(next);
+					var nextCost = cost + (nextCoarse - coarse).magnitude;
+					if (m_Closed.Contains(next) || (m_Cost.TryGetValue(next, out var known) && known <= nextCost))
 					{
 						continue;
 					}
 
 					m_Cost[next] = nextCost;
 					m_From[next] = current;
-					m_Open.Push(nextCost + Heuristic(CoarseOf(next), m_GoalCoarse), next);
+					m_Open.Push(nextCost + Heuristic(nextCoarse, m_GoalCoarse) * EstimateWeight, next);
 				}
 			}
 
-			if (!reached)
+			if (reached)
 			{
-				if (!m_HasFrontier)
+				BeginFine(target, true);
+				return true;
+			}
+
+			if (!m_HasFrontier)
+			{
+				m_Stage = Stage.Done;
+				return true;
+			}
+
+			if (!m_HasGoalNode)
+			{
+				BeginFine(m_BestFrontier, false);
+				return true;
+			}
+
+			// The destination is collected, and nothing collected leads to it. Whether a way through what is still
+			// unknown could lead to it is looked at from its own side.
+			m_GoalSide.Clear();
+			m_GoalSideSeen.Clear();
+			m_GoalSide.Push(m_GoalNode);
+			m_GoalSideSeen.Add(m_GoalNode);
+			m_Stage = Stage.GoalSide;
+			return true;
+		}
+
+		// Goes over the groups that reach the destination. When none of them borders what is unknown, no way can lead to
+		// the destination however much more is collected, and the search ends without a route. Otherwise the search
+		// goes on towards the edge of what is collected, as it does for a destination that is not collected.
+		bool SearchGoalSide(WorkBudget budget)
+		{
+			var worked = false;
+			while (m_GoalSide.Count > 0)
+			{
+				if (worked && budget != null && budget.IsSliceOver)
 				{
-					m_Stage = Stage.Done;
+					return false;
+				}
+
+				worked = true;
+				var current = m_GoalSide.Pop();
+				var coarse = CoarseOf(current);
+				var label = LabelOfNode(current);
+				var region = RegionOf(coarse);
+				// A group that changed since it was queued, or one the search from the start came through: the map
+				// changed under the search, and nothing can be said from here.
+				if (label > region.Count || m_Cost.ContainsKey(current))
+				{
+					BeginFine(m_BestFrontier, false);
 					return true;
 				}
 
-				target = m_BestFrontier;
+				var links = LinksOf(coarse, region, label);
+				if (region.HasFrontier[label])
+				{
+					BeginFine(m_BestFrontier, false);
+					return true;
+				}
+
+				for (var i = 0; i < links.Count; i++)
+				{
+					if (m_GoalSideSeen.Add(links[i]))
+					{
+						m_GoalSide.Push(links[i]);
+					}
+				}
 			}
 
+			m_Stage = Stage.Done;
+			return true;
+		}
+
+		void BeginFine(long target, bool reached)
+		{
 			m_Corridor.Clear();
 			var node = target;
 			m_Corridor.Add(CoarseKey(CoarseOf(node)));
@@ -283,12 +384,12 @@ namespace Dexc.Navigation
 			m_FineGoal = FineKey(goal);
 			m_Goal = goal;
 			m_Open.Clear();
+			m_Closed.Clear();
 			m_Cost.Clear();
 			m_From.Clear();
 			m_Cost[m_FineStart] = 0f;
 			m_Open.Push(Heuristic(m_Start, goal), m_FineStart);
 			m_Stage = Stage.Fine;
-			return true;
 		}
 
 		bool SearchFine(WorkBudget budget)
@@ -308,6 +409,11 @@ namespace Dexc.Navigation
 
 				sinceCheck++;
 				var currentKey = m_Open.Pop();
+				if (!m_Closed.Add(currentKey))
+				{
+					continue;
+				}
+
 				m_Result.Expanded++;
 				if (currentKey == m_FineGoal)
 				{
@@ -326,22 +432,21 @@ namespace Dexc.Navigation
 						continue;
 					}
 
-					if (!CanPass(next))
+					var nextKey = FineKey(next);
+					var nextCost = cost + s_StepCosts[i];
+					if (m_Closed.Contains(nextKey) || (m_Cost.TryGetValue(nextKey, out var known) && known <= nextCost))
 					{
 						continue;
 					}
 
-					var nextKey = FineKey(next);
-					var diagonal = step.y != 0 && (step.x != 0 || step.z != 0);
-					var nextCost = cost + (diagonal ? 1.4142f : 1f);
-					if (m_Cost.TryGetValue(nextKey, out var known) && known <= nextCost)
+					if (!CanStep(current, step))
 					{
 						continue;
 					}
 
 					m_Cost[nextKey] = nextCost;
 					m_From[nextKey] = currentKey;
-					m_Open.Push(nextCost + Heuristic(next, m_Goal), nextKey);
+					m_Open.Push(nextCost + Heuristic(next, m_Goal) * EstimateWeight, nextKey);
 				}
 			}
 
@@ -367,9 +472,76 @@ namespace Dexc.Navigation
 			return true;
 		}
 
-		bool CanPass(Vector3Int cell)
+		// Whether the step from the cell may be taken, by what the groups say. A step across a corner also needs the two
+		// cells beside it, each at the height the step leaves or the height it comes to, or a route would squeeze past
+		// the corner of something. The links between groups and the search over the cells both ask here, and the answer
+		// is the same from either end of the step.
+		bool CanStep(Vector3Int cell, Vector3Int step)
 		{
-			return m_Rule != null ? m_Rule.CanPass(m_Map, cell) : m_Map.StateAt(cell, m_Level) == VoxelState.Free;
+			var next = cell + step;
+			if (LabelOf(next) == 0)
+			{
+				return false;
+			}
+
+			if (step.x == 0 || step.z == 0)
+			{
+				return true;
+			}
+
+			return PassesAtEither(next.x, cell.z, cell.y, next.y) && PassesAtEither(cell.x, next.z, cell.y, next.y);
+		}
+
+		bool PassesAtEither(int x, int z, int y, int otherY)
+		{
+			return LabelOf(new Vector3Int(x, y, z)) != 0 || (otherY != y && LabelOf(new Vector3Int(x, otherY, z)) != 0);
+		}
+
+		// The cell of the position when it can be passed. Or else the nearest cell around it that can and that nothing
+		// stands in front of: a position beside a wall lies in a cell that cannot be passed, and the nearest cell that
+		// can may lie behind that wall, in a place that leads nowhere.
+		bool SnapStart(Vector3 from, out Vector3Int result)
+		{
+			var cell = m_Map.CellAt(from, m_Level);
+			result = cell;
+			if (LabelOf(cell) != 0)
+			{
+				return true;
+			}
+
+			// While the cell of the position is not answered yet, the cells around it are not either, and one that is
+			// answered far off would only be the first to come in. The wide look is for a cell that is known not to be
+			// passable.
+			var radius = m_Map.ValueAt(cell) == VoxelSurveyor.Unknown ? SnapRadius : StartRadius;
+			m_Starts.Clear();
+			for (var x = -radius; x <= radius; x++)
+			{
+				for (var y = -StartHeight; y <= StartHeight; y++)
+				{
+					for (var z = -radius; z <= radius; z++)
+					{
+						var candidate = cell + new Vector3Int(x, y, z);
+						if (LabelOf(candidate) != 0)
+						{
+							m_Starts.Add(
+								new KeyValuePair<float, Vector3Int>((m_Map.CellCenter(candidate, m_Level) - from).sqrMagnitude, candidate)
+							);
+						}
+					}
+				}
+			}
+
+			m_Starts.Sort((a, b) => a.Key.CompareTo(b.Key));
+			for (var i = 0; i < m_Starts.Count; i++)
+			{
+				if (m_Map.IsOpen(from, m_Map.CellCenter(m_Starts[i].Value, m_Level)))
+				{
+					result = m_Starts[i].Value;
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		// The cell itself when it can be passed, or else the nearest cell around it that can.
@@ -499,7 +671,7 @@ namespace Dexc.Navigation
 			return region;
 		}
 
-		// A rule may look a few cells past the cell it is asked about, so a change within one coarse cell counts.
+		// The links of a coarse cell rest on the cells around it, so a change within one coarse cell counts.
 		bool IsStale(Vector3Int coarse, Region region)
 		{
 			var shift = m_Level - Shift;
@@ -526,16 +698,22 @@ namespace Dexc.Navigation
 		{
 			var origin = new Vector3Int(coarse.x << Shift, coarse.y << Shift, coarse.z << Shift);
 			var labels = new byte[Side * Side * Side];
+			var values = m_Map.ValuesOf(coarse);
+			var unknown = 0UL;
 			for (var z = 0; z < Side; z++)
 			{
 				for (var y = 0; y < Side; y++)
 				{
 					for (var x = 0; x < Side; x++)
 					{
-						var cell = origin + new Vector3Int(x, y, z);
-						var local = Local(cell);
-						m_Passable[local] = CanPass(cell);
-						m_Unknown[local] = !m_Passable[local] && m_Map.StateAt(cell, m_Level) == VoxelState.Unknown;
+						var local = Local(origin + new Vector3Int(x, y, z));
+						var value = values != null ? values[local] : VoxelSurveyor.Unknown;
+						m_Passable[local] = value == VoxelSurveyor.Passable;
+						m_Unknown[local] = value == VoxelSurveyor.Unknown;
+						if (m_Unknown[local])
+						{
+							unknown |= 1UL << local;
+						}
 					}
 				}
 			}
@@ -561,7 +739,7 @@ namespace Dexc.Navigation
 						while (m_Fill.Count > 0)
 						{
 							var cell = m_Fill.Pop();
-							for (var i = 0; i < s_Steps.Length; i++)
+							for (var i = 0; i < AxisStepCount; i++)
 							{
 								var next = cell + s_Steps[i];
 								if (Coarse(next) != coarse)
@@ -594,6 +772,7 @@ namespace Dexc.Navigation
 				Links = new List<long>[count + 1],
 				Frontier = frontier,
 				HasFrontier = hasFrontier,
+				Unknown = unknown,
 				BuiltVersion = m_Map.Version,
 				CheckedVersion = m_Map.Version,
 			};
@@ -630,15 +809,29 @@ namespace Dexc.Navigation
 								continue;
 							}
 
-							var nextLabel = RegionOf(nextCoarse).Labels[Local(next)];
+							// A step across a corner only adds a link where it leaves through an upright edge of the
+							// coarse cell. Anywhere else the two steps along the axes give the same link.
+							var corner = i >= AxisStepCount;
+							if (corner && (nextCoarse.x == coarse.x || nextCoarse.z == coarse.z))
+							{
+								continue;
+							}
+
+							var nextRegion = RegionOf(nextCoarse);
+							var nextLabel = nextRegion.Labels[Local(next)];
 							if (nextLabel == 0)
 							{
-								if (!region.HasFrontier[label] && m_Map.StateAt(next, m_Level) == VoxelState.Unknown)
+								if (!corner && !region.HasFrontier[label] && (nextRegion.Unknown & (1UL << Local(next))) != 0)
 								{
 									region.HasFrontier[label] = true;
 									region.Frontier[label] = cell;
 								}
 
+								continue;
+							}
+
+							if (corner && !CanStep(cell, s_Steps[i]))
+							{
 								continue;
 							}
 
@@ -669,12 +862,40 @@ namespace Dexc.Navigation
 
 			steps.Add(Vector3Int.up);
 			steps.Add(Vector3Int.down);
+			foreach (var x in new[] { 1, -1 })
+			{
+				foreach (var z in new[] { 1, -1 })
+				{
+					steps.Add(new Vector3Int(x, 0, z));
+					steps.Add(new Vector3Int(x, 1, z));
+					steps.Add(new Vector3Int(x, -1, z));
+				}
+			}
+
 			return steps.ToArray();
 		}
 
+		static float[] BuildStepCosts()
+		{
+			var costs = new float[s_Steps.Length];
+			for (var i = 0; i < costs.Length; i++)
+			{
+				costs[i] = s_Steps[i].magnitude;
+			}
+
+			return costs;
+		}
+
+		// The length of the shortest way over the 26 steps when nothing is in the way. Never more than the real cost.
 		static float Heuristic(Vector3Int a, Vector3Int b)
 		{
-			return Mathf.Abs(a.x - b.x) + Mathf.Abs(a.y - b.y) + Mathf.Abs(a.z - b.z);
+			var x = Mathf.Abs(a.x - b.x);
+			var y = Mathf.Abs(a.y - b.y);
+			var z = Mathf.Abs(a.z - b.z);
+			var max = Mathf.Max(x, Mathf.Max(y, z));
+			var min = Mathf.Min(x, Mathf.Min(y, z));
+			var mid = x + y + z - max - min;
+			return max + 0.41421357f * mid + 0.31783724f * min;
 		}
 
 		sealed class MinHeap

@@ -35,6 +35,9 @@ namespace Dexc.Navigation
 		/// <summary>Whether the current call used up its time. Never true once the work is forced.</summary>
 		public bool IsSliceOver => m_Slice.Elapsed.TotalMilliseconds >= m_SliceMilliseconds && !IsForced;
 
+		/// <summary>Whether a call may take as long as the work needs: no time was set for a call, or the work is forced.</summary>
+		public bool IsUnlimited => double.IsPositiveInfinity(m_SliceMilliseconds) || IsForced;
+
 		internal void BeginSlice()
 		{
 			if (!m_Total.IsRunning)
