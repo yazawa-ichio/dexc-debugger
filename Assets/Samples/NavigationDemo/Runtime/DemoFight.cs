@@ -76,11 +76,9 @@ namespace DexcDebugger.Samples.NavigationDemo
 
 			public bool IsDone(TacticsView<Fight> view) => view.ActionSeconds >= Seconds;
 
-			public bool Moves(TacticsView<Fight> view, out MoveIntent move)
-			{
-				move = default;
-				return false;
-			}
+			public bool Moves(TacticsView<Fight> view) => false;
+
+			public MoveIntent Move(TacticsView<Fight> view) => default;
 		}
 
 		// Backing out of reach until the attack that was announced is over.
@@ -92,11 +90,9 @@ namespace DexcDebugger.Samples.NavigationDemo
 
 			public bool IsDone(TacticsView<Fight> view) => view.SinceOfSubject(WindUp) >= 0.6f;
 
-			public bool Moves(TacticsView<Fight> view, out MoveIntent move)
-			{
-				move = MoveIntent.Around(view.Subject.Position, 3.8f, MoveStance.Retreat);
-				return true;
-			}
+			public bool Moves(TacticsView<Fight> view) => true;
+
+			public MoveIntent Move(TacticsView<Fight> view) => MoveIntent.Around(view.Subject.Position, 3.8f, MoveStance.Retreat);
 		}
 
 		sealed class Counts : ITacticsRecord

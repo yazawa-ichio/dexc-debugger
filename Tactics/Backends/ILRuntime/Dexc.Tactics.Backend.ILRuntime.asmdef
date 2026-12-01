@@ -1,0 +1,17 @@
+{
+  "name": "Dexc.Tactics.Backend.ILRuntime",
+  "rootNamespace": "Dexc.Tactics",
+  "references": [
+    "Dexc.Tactics",
+    "Dexc.Navigation",
+    "Dexc.Autopilot",
+    "Dexc.Autopilot.Backend.ILRuntime",
+    "Dexc.Autopilot.ILRuntime"
+  ],
+  "allowUnsafeCode": false,
+  "autoReferenced": false,
+  "defineConstraints": [
+    "!DISABLE_DEXC_DEBUGGER",
+    "UNITY_EDITOR || DEXC_AUTOPILOT"
+  ]
+}

@@ -37,8 +37,11 @@ namespace Dexc.Tactics
 		/// <summary>Whether what it was for has happened.</summary>
 		bool IsDone(TacticsView<TContext> view);
 
-		/// <summary>How to move while it runs. False to stay.</summary>
-		bool Moves(TacticsView<TContext> view, out MoveIntent move);
+		/// <summary>Whether it moves while it runs.</summary>
+		bool Moves(TacticsView<TContext> view);
+
+		/// <summary>How to move. Asked only when <see cref="Moves"/> said so.</summary>
+		MoveIntent Move(TacticsView<TContext> view);
 	}
 
 	/// <summary>Picks which subject the decisions are about. Part of what is composed, not of the foundation.</summary>
@@ -164,11 +167,9 @@ namespace Dexc.Tactics
 
 		public bool IsDone(TacticsView<TContext> view) => !view.HasSubject;
 
-		public bool Moves(TacticsView<TContext> view, out MoveIntent move)
-		{
-			move = MoveIntent.Around(view.Subject.Position, m_Distance, m_Stance);
-			return view.HasSubject;
-		}
+		public bool Moves(TacticsView<TContext> view) => view.HasSubject;
+
+		public MoveIntent Move(TacticsView<TContext> view) => MoveIntent.Around(view.Subject.Position, m_Distance, m_Stance);
 
 		public override string ToString() => "Move." + m_Stance;
 	}

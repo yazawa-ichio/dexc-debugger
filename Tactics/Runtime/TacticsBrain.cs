@@ -298,7 +298,11 @@ namespace Dexc.Tactics
 			var intent = new TacticsIntent<TContext> { Action = m_Action, Began = began };
 			if (m_Action != null)
 			{
-				intent.HasMove = m_Action.Moves(view, out intent.Move);
+				intent.HasMove = m_Action.Moves(view);
+				if (intent.HasMove)
+				{
+					intent.Move = m_Action.Move(view);
+				}
 			}
 
 			return intent;

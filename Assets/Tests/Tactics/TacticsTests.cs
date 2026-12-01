@@ -68,11 +68,9 @@ namespace DexcDebugger.Tests.Tactics
 
 			public bool IsDone(TacticsView<Fight> view) => view.Context.StrikeLanded;
 
-			public bool Moves(TacticsView<Fight> view, out MoveIntent move)
-			{
-				move = default;
-				return false;
-			}
+			public bool Moves(TacticsView<Fight> view) => false;
+
+			public MoveIntent Move(TacticsView<Fight> view) => default;
 		}
 
 		sealed class Dodge : ITacticsAction<Fight>
@@ -83,11 +81,9 @@ namespace DexcDebugger.Tests.Tactics
 
 			public bool IsDone(TacticsView<Fight> view) => view.ActionSeconds >= 0.3f;
 
-			public bool Moves(TacticsView<Fight> view, out MoveIntent move)
-			{
-				move = MoveIntent.Around(view.Subject.Position, 4f, MoveStance.Retreat);
-				return true;
-			}
+			public bool Moves(TacticsView<Fight> view) => true;
+
+			public MoveIntent Move(TacticsView<Fight> view) => MoveIntent.Around(view.Subject.Position, 4f, MoveStance.Retreat);
 		}
 
 		sealed class Subjects : ITacticsNoticeSubject
