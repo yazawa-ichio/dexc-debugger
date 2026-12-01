@@ -4,7 +4,11 @@
   "references": [
     "Dexc.Navigation",
     "Dexc.Tactics",
-    "Dexc.Runtime"
+    "Dexc.Runtime",
+    "Dexc.Tactics.Backend.ILRuntime",
+    "Dexc.Autopilot",
+    "Dexc.Autopilot.Backend.ILRuntime",
+    "Dexc.Autopilot.ILRuntime"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

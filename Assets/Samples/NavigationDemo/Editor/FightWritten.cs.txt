@@ -1,0 +1,77 @@
+// The parts and the composition of the demo fight, written the way an agent hands in a definition. The menu of the demo
+// compiles this text to Logs/NavigationDemo/FightWritten.dll, and the demo runs it in the interpreter beside the same
+// fight made of compiled parts. The names of the classes are the same as the compiled ones, so the records can be compared.
+using System.Collections.Generic;
+using Dexc.Navigation;
+using Dexc.Tactics;
+using DexcDebugger.Samples.NavigationDemo;
+
+namespace Written
+{
+	public sealed class TheOpponent : ITacticsChooser<DemoFightState>
+	{
+		public int Choose(TacticsView<DemoFightState> view, IReadOnlyList<TacticsSubject> subjects) => subjects.Count > 0 ? 0 : -1;
+	}
+
+	public sealed class OpponentWindsUpNearby : ITacticsCondition<DemoFightState>
+	{
+		public bool Holds(TacticsView<DemoFightState> view) => view.Context.Reacts && view.SinceOfSubject(DemoFight.WindUp) < 0.6f && view.Distance < 3.4f;
+	}
+
+	public sealed class InReach : ITacticsCondition<DemoFightState>
+	{
+		public bool Holds(TacticsView<DemoFightState> view) => view.HasSubject && view.Distance < 1.7f;
+	}
+
+	public sealed class Hurt : ITacticsCondition<DemoFightState>
+	{
+		public bool Holds(TacticsView<DemoFightState> view) => view.Context.Health < 0.35f;
+	}
+
+	public sealed class Recovered : ITacticsCondition<DemoFightState>
+	{
+		public bool Holds(TacticsView<DemoFightState> view) => view.Context.Health > 0.7f;
+	}
+
+	public sealed class Strike : ITacticsAction<DemoFightState>
+	{
+		public bool CanBeCutShort => false;
+
+		public float LimitSeconds => 0f;
+
+		public bool IsDone(TacticsView<DemoFightState> view) => view.ActionSeconds >= 0.4f;
+
+		public bool Moves(TacticsView<DemoFightState> view) => false;
+
+		public MoveIntent Move(TacticsView<DemoFightState> view) => default;
+	}
+
+	public sealed class Dodge : ITacticsAction<DemoFightState>
+	{
+		public bool CanBeCutShort => false;
+
+		public float LimitSeconds => 0f;
+
+		public bool IsDone(TacticsView<DemoFightState> view) => view.SinceOfSubject(DemoFight.WindUp) >= 0.6f;
+
+		public bool Moves(TacticsView<DemoFightState> view) => true;
+
+		public MoveIntent Move(TacticsView<DemoFightState> view) => MoveIntent.Around(view.Subject.Position, 3.8f, MoveStance.Retreat);
+	}
+
+	public static class Composition
+	{
+		public static TacticsPlan<DemoFightState> Build()
+		{
+			var press = new TacticsStance<DemoFightState>(
+				"Press",
+				new TacticsRule<DemoFightState>(new InReach(), new Strike()),
+				new TacticsRule<DemoFightState>(null, new TacticsMove<DemoFightState>(MoveStance.Approach, 1.3f))
+			);
+			var recover = new TacticsStance<DemoFightState>("Recover", new TacticsRule<DemoFightState>(null, new TacticsMove<DemoFightState>(MoveStance.Keep, 5f)));
+			press.Switches = new[] { new TacticsSwitch<DemoFightState>(new Hurt(), recover) };
+			recover.Switches = new[] { new TacticsSwitch<DemoFightState>(new Recovered(), press) };
+			return new TacticsPlan<DemoFightState>(new TheOpponent(), new[] { new TacticsRule<DemoFightState>(new OpponentWindsUpNearby(), new Dodge()) }, press);
+		}
+	}
+}
