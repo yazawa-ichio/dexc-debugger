@@ -113,6 +113,7 @@ namespace Dexc.Tactics
 		int m_SubjectId;
 		bool m_HadSubject;
 		bool m_HeldRecorded;
+		bool m_ChoiceOpen;
 
 		/// <param name="record">Null to record nothing.</param>
 		/// <param name="sightMask">The layers that block the line of sight.</param>
@@ -127,8 +128,9 @@ namespace Dexc.Tactics
 		public TacticsStance<TContext> Stance => m_Stance;
 
 		/// <summary>
-		/// The last thing that was chosen and why, as one line. A definition of Dexc Aging that reads it as a value puts
-		/// every choice into the record of Dexc Aging, since that records a value whenever it changes.
+		/// What the last decision that chose something chose and why: one line, its choices in order with "; " between.
+		/// A definition of Dexc Aging that reads it as a value puts the choices into the record of Dexc Aging, since that
+		/// records a value when it changes.
 		/// </summary>
 		public string LastChoice { get; private set; }
 
@@ -190,6 +192,7 @@ namespace Dexc.Tactics
 		/// </summary>
 		public void Release()
 		{
+			m_ChoiceOpen = false;
 			if (m_Action != null)
 			{
 				Write("cut", Name(m_Action), "released");
@@ -201,6 +204,7 @@ namespace Dexc.Tactics
 		/// <param name="seconds">The time since the last decision.</param>
 		public TacticsIntent<TContext> Decide(TContext context, Vector3 position, IReadOnlyList<TacticsSubject> subjects, float seconds)
 		{
+			m_ChoiceOpen = false;
 			var view = m_View;
 			view.Now += seconds;
 			view.Context = context;
@@ -370,9 +374,14 @@ namespace Dexc.Tactics
 
 		void Write(string kind, string name, string because)
 		{
-			LastChoice = m_Stance.Name + ": " + kind + " " + name + (because != null ? " <- " + because : "");
+			var line = m_Stance.Name + ": " + kind + " " + name + (because != null ? " <- " + because : "");
+			LastChoice = m_ChoiceOpen ? LastChoice + "; " + line : line;
+			m_ChoiceOpen = true;
 			m_Record?.Write(kind, name, because);
 		}
+
+		/// <summary>The name a part is recorded by: the name of its class, unless it says otherwise.</summary>
+		public static string NameOf(object part) => Name(part);
 
 		static string Name(object part)
 		{

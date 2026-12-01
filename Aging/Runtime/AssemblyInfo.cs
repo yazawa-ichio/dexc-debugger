@@ -7,3 +7,4 @@ using Dexc.Autopilot;
 [assembly: InternalsVisibleTo("Dexc.Aging.Backend.ILRuntime")]
 [assembly: InternalsVisibleTo("DexcDebugger.Tests.Aging")]
 [assembly: InternalsVisibleTo("DexcDebugger.Tests.AgingPlay")]
+[assembly: InternalsVisibleTo("DexcDebugger.Tests.Tactics")]

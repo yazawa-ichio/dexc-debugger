@@ -1,0 +1,19 @@
+{
+  "name": "Dexc.Tactics.Aging",
+  "rootNamespace": "Dexc.Tactics",
+  "references": [
+    "Dexc.Tactics",
+    "Dexc.Tactics.Backend.ILRuntime",
+    "Dexc.Aging",
+    "Dexc.Aging.Backend.ILRuntime",
+    "Dexc.Autopilot",
+    "Dexc.Autopilot.Backend.ILRuntime",
+    "Dexc.Autopilot.ILRuntime"
+  ],
+  "allowUnsafeCode": false,
+  "autoReferenced": false,
+  "defineConstraints": [
+    "!DISABLE_DEXC_DEBUGGER",
+    "UNITY_EDITOR || DEXC_AUTOPILOT"
+  ]
+}

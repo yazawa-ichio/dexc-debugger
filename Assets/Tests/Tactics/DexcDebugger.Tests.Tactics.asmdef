@@ -8,7 +8,11 @@
     "Dexc.Tactics.Backend.ILRuntime",
     "Dexc.Autopilot",
     "Dexc.Autopilot.Backend.ILRuntime",
-    "Dexc.Autopilot.ILRuntime"
+    "Dexc.Autopilot.ILRuntime",
+    "Dexc.Aging",
+    "Dexc.Aging.Backend.ILRuntime",
+    "Dexc.Tactics.Aging",
+    "Unity.InputSystem"
   ],
   "includePlatforms": [
     "Editor"

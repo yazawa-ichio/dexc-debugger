@@ -174,7 +174,7 @@ namespace DexcDebugger.Tests.Tactics
 				// The strike lands, and the reaction that was waiting begins in the same decision.
 				fight.StrikeLanded = true;
 				Assert.AreSame(dodge, brain.Decide(fight, Vector3.zero, s_Near, 0.1f).Action);
-				Assert.AreEqual("Press: reaction Dodge <- SubjectAttacks", brain.LastChoice);
+				Assert.AreEqual("Press: done Strike; Press: reaction Dodge <- SubjectAttacks", brain.LastChoice);
 			}
 
 			CollectionAssert.AreEqual(
