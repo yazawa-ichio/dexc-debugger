@@ -43,6 +43,7 @@ namespace DexcDebugger.Samples.NavigationDemo
 			DemoWorld.BuildExtras();
 			Physics.SyncTransforms();
 			MeasureNear(report);
+			DemoFight.Measure(report);
 			MeasureWalks(report, outputFolder, writeImages);
 			File.WriteAllText(outputFolder + "/report.txt", report.ToString());
 			return report.ToString();

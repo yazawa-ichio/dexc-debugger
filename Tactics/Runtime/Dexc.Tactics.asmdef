@@ -1,0 +1,13 @@
+{
+  "name": "Dexc.Tactics",
+  "rootNamespace": "Dexc.Tactics",
+  "references": [
+    "Dexc.Runtime",
+    "Dexc.Navigation"
+  ],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "defineConstraints": [
+    "!DISABLE_DEXC_DEBUGGER"
+  ]
+}

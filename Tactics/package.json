@@ -1,0 +1,11 @@
+{
+  "name": "jp.yazawa-ichio.dexc-tactics",
+  "version": "0.0.1",
+  "displayName": "Dexc Tactics",
+  "description": "Runs how to fight, composed from small named parts, for whatever plays the game from outside.",
+  "unity": "6000.3",
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.modules.physics": "1.0.0"
+  }
+}

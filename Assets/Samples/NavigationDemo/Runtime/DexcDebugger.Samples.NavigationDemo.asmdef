@@ -2,7 +2,9 @@
   "name": "DexcDebugger.Samples.NavigationDemo",
   "rootNamespace": "DexcDebugger.Samples.NavigationDemo",
   "references": [
-    "Dexc.Navigation"
+    "Dexc.Navigation",
+    "Dexc.Tactics",
+    "Dexc.Runtime"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
