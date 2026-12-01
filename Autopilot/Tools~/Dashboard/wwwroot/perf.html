@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Autopilot Performance</title>
+	<link rel="stylesheet" href="/style.css">
+	<style>
+		.chart canvas { width: 100%; height: 220px; display: block; }
+		.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+		.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+		#metrics { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 16px; font-size: 13px; }
+	</style>
+</head>
+<body>
+<main>
+	<h1>Performance</h1>
+	<p class="muted">What the Players send over OTLP: start them with <code>ws telemetry start --upload</code>. A histogram is drawn as its mean per export, with its max dotted.</p>
+	<section class="card" style="margin-bottom:12px">
+		<div class="row">
+			<h2>Distribution</h2>
+			<select id="summary-metric"></select>
+			<span class="muted">Percentiles from the buckets. Slow: over 16.7 ms. Frozen: over 700 ms. A p95 more than 10% above the first build is marked.</span>
+		</div>
+		<div class="scroll"><table id="summary" class="table"></table></div>
+	</section>
+	<div class="grid" style="margin-bottom:12px">
+		<section class="card">
+			<h2>Loads</h2>
+			<div class="scroll"><table id="loads" class="table"></table></div>
+		</section>
+		<section class="card">
+			<h2>Hitches</h2>
+			<div class="scroll"><table id="hitches" class="table"></table></div>
+		</section>
+	</div>
+	<div id="metrics"></div>
+	<div id="charts" class="grid"></div>
+</main>
+<script src="/dexc.js"></script>
+<script>
+	"use strict";
+	const { element } = Dexc;
+	const colors = ["#2f6fdb", "#d9822b", "#2e9e6b", "#b44fc9", "#d14b4b", "#3a9fb3", "#8a8f2b", "#c46a9b"];
+	const defaults = ["unity.frame.time", "unity.memory.used"];
+	const series = {};    // metric -> build -> points
+	const units = {};
+	const chosen = new Set();
+	let builds = [];
+	let scheduled = false;
+
+	const histograms = new Set();
+
+	function table(id, head, rows) {
+		document.getElementById(id).replaceChildren(
+			element("thead", {}, element("tr", {}, head.map(name => element("th", {}, name)))),
+			element("tbody", {}, rows));
+	}
+
+	function number(value, digits = 1) {
+		return typeof value === "number" && isFinite(value) ? value.toFixed(digits) : "-";
+	}
+
+	function percent(value) {
+		return typeof value === "number" && isFinite(value) ? (value * 100).toFixed(1) + "%" : "-";
+	}
+
+	function labels(attributes) {
+		return Object.entries(attributes || {}).map(([key, value]) => key + "=" + value).join(", ") || "(all)";
+	}
+
+	async function summary() {
+		const picker = document.getElementById("summary-metric");
+		for (const name of [...histograms].sort()) {
+			if (![...picker.options].some(option => option.value === name)) picker.append(element("option", { value: name }, name));
+		}
+		// A select takes its first option on its own: the frame time is chosen once, the first time it is there.
+		if (!picker.dataset.chosen && histograms.has("unity.frame.time")) {
+			picker.value = "unity.frame.time";
+			picker.dataset.chosen = "yes";
+		}
+		if (!picker.value) return;
+		const rows = await Dexc.get("/api/perf/summary?metric=" + encodeURIComponent(picker.value));
+		const first = {};
+		for (const row of rows) if (!(row.series in first)) first[row.series] = row;
+		table("summary", ["series", "build", "count", "mean", "p50", "p95", "p99", "max", "slow", "frozen"],
+			rows.map(row => element("tr", { class: row.p95 > first[row.series].p95 * 1.1 ? "worse" : null },
+				element("td", {}, labels(row.attributes)), element("td", {}, row.build), element("td", {}, String(row.count)),
+				element("td", {}, number(row.mean)), element("td", {}, number(row.p50)), element("td", {}, number(row.p95)),
+				element("td", {}, number(row.p99)), element("td", {}, number(row.max)), element("td", {}, percent(row.slow)),
+				element("td", {}, percent(row.frozen)))));
+	}
+
+	async function loads() {
+		const groups = {};
+		for (const build of builds) {
+			for (const load of await Dexc.get("/api/perf/loads?build=" + encodeURIComponent(build))) {
+				const key = load.name + " (" + load.kind + ")|" + build;
+				(groups[key] = groups[key] || { name: load.name + " (" + load.kind + ")", build, durations: [], last: null }).durations.push(load.duration);
+				groups[key].last = load;
+			}
+		}
+		const rows = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name) || a.build.localeCompare(b.build)).map(group => {
+			const sorted = group.durations.slice().sort((a, b) => a - b);
+			const phases = (group.last.phases || []).map(phase => phase.name + " " + number(phase.duration, 0)).join(", ");
+			return element("tr", {}, element("td", {}, group.name), element("td", {}, group.build), element("td", {}, String(sorted.length)),
+				element("td", {}, number(sorted[Math.floor(sorted.length / 2)], 0)), element("td", {}, number(sorted[sorted.length - 1], 0)),
+				element("td", { class: "muted" }, phases));
+		});
+		table("loads", ["load", "build", "count", "median ms", "max ms", "last, by step"], rows);
+	}
+
+	async function hitches() {
+		const all = [];
+		for (const build of builds) for (const hitch of await Dexc.get("/api/perf/hitches?build=" + encodeURIComponent(build))) all.push({ build, ...hitch });
+		all.sort((a, b) => b.time - a.time);
+		const own = key => key.startsWith("unity.") || key.startsWith("dexc.");
+		table("hitches", ["time", "build", "ms", "doing", "where"], all.slice(0, 30).map(hitch => {
+			const attributes = hitch.attributes || {};
+			const doing = Object.entries(attributes).filter(([key]) => !own(key)).map(([key, value]) => key + "=" + value).join(", ") + (attributes["dexc.loading"] ? " (loading)" : "");
+			const where = attributes["dexc.map"] !== undefined ? attributes["dexc.map"] + " " + [attributes["dexc.position.x"], attributes["dexc.position.y"], attributes["dexc.position.z"]].map(value => number(value)).join(", ") : "-";
+			return element("tr", {}, element("td", {}, new Date(hitch.time).toLocaleTimeString()), element("td", {}, hitch.build),
+				element("td", {}, number(attributes["unity.frame.time"], 0)), element("td", {}, doing || "-"), element("td", {}, where));
+		}));
+	}
+
+	async function load() {
+		builds = await Dexc.get("/api/perf/builds");
+		const names = new Set();
+		for (const build of builds) {
+			for (const metric of await Dexc.get("/api/perf/metrics?build=" + encodeURIComponent(build))) {
+				names.add(metric.name);
+				units[metric.name] = metric.unit;
+				if (metric.kind === "histogram") histograms.add(metric.metric);
+			}
+		}
+		await Promise.all([summary(), loads(), hitches()]);
+		if (chosen.size === 0) for (const name of defaults) if (names.has(name)) chosen.add(name);
+		const list = document.getElementById("metrics");
+		list.replaceChildren(...[...names].sort().map(name => element("label", {},
+			element("input", { type: "checkbox", checked: chosen.has(name), onchange: event => { event.target.checked ? chosen.add(name) : chosen.delete(name); update(); } }),
+			" " + name)));
+		await update();
+	}
+
+	async function update() {
+		for (const metric of chosen) {
+			series[metric] = series[metric] || {};
+			for (const build of builds) {
+				const points = series[metric][build] || [];
+				const since = points.length ? points[points.length - 1].time : 0;
+				const more = await Dexc.get("/api/perf/points?build=" + encodeURIComponent(build) + "&name=" + encodeURIComponent(metric) + "&since=" + since);
+				series[metric][build] = points.concat(more).slice(-2000);
+			}
+		}
+		draw();
+	}
+
+	function draw() {
+		const charts = document.getElementById("charts");
+		charts.replaceChildren();
+		for (const metric of [...chosen].sort()) {
+			const canvas = element("canvas");
+			const legend = element("div", { class: "legend" }, builds.map((build, index) => element("span", {}, element("i", { style: "background:" + colors[index % colors.length] }), build)));
+			charts.append(element("div", { class: "card chart" }, element("h2", {}, metric + (units[metric] ? " (" + units[metric] + ")" : "")), canvas, legend));
+			plot(canvas, metric);
+		}
+	}
+
+	function plot(canvas, metric) {
+		const ratio = window.devicePixelRatio || 1;
+		const width = canvas.clientWidth, height = canvas.clientHeight;
+		canvas.width = width * ratio;
+		canvas.height = height * ratio;
+		const context = canvas.getContext("2d");
+		context.scale(ratio, ratio);
+		const style = getComputedStyle(document.body);
+		const lines = builds.map((build, index) => ({ color: colors[index % colors.length], points: (series[metric] || {})[build] || [] }));
+		const all = lines.flatMap(line => line.points);
+		const values = all.flatMap(point => [point.value, point.max]).filter(value => typeof value === "number");
+		if (!values.length) {
+			context.fillStyle = style.getPropertyValue("--muted");
+			context.fillText("No points yet", 12, 20);
+			return;
+		}
+		const left = 56, right = 8, top = 8, bottom = 20;
+		const minimumTime = Math.min(...all.map(point => point.time)), maximumTime = Math.max(...all.map(point => point.time));
+		let low = Math.min(...values), high = Math.max(...values);
+		if (high === low) { high += 1; low -= 1; }
+		const x = time => left + (maximumTime === minimumTime ? 0.5 : (time - minimumTime) / (maximumTime - minimumTime)) * (width - left - right);
+		const y = value => top + (1 - (value - low) / (high - low)) * (height - top - bottom);
+		context.strokeStyle = style.getPropertyValue("--border");
+		context.fillStyle = style.getPropertyValue("--muted");
+		context.font = "11px system-ui";
+		for (let step = 0; step <= 4; step++) {
+			const value = low + (high - low) * step / 4;
+			context.beginPath();
+			context.moveTo(left, y(value));
+			context.lineTo(width - right, y(value));
+			context.stroke();
+			context.fillText(format(value), 4, y(value) + 4);
+		}
+		context.fillText(new Date(minimumTime).toLocaleTimeString(), left, height - 4);
+		const end = new Date(maximumTime).toLocaleTimeString();
+		context.fillText(end, width - right - context.measureText(end).width, height - 4);
+		for (const line of lines) {
+			for (const [field, dash] of [["value", []], ["max", [3, 3]]]) {
+				const drawn = line.points.filter(point => typeof point[field] === "number");
+				if (!drawn.length) continue;
+				context.setLineDash(dash);
+				context.strokeStyle = line.color;
+				context.lineWidth = 1.5;
+				context.beginPath();
+				drawn.forEach((point, index) => index ? context.lineTo(x(point.time), y(point[field])) : context.moveTo(x(point.time), y(point[field])));
+				context.stroke();
+			}
+		}
+		context.setLineDash([]);
+	}
+
+	function format(value) {
+		const size = Math.abs(value);
+		if (size >= 1e9) return (value / 1e9).toFixed(1) + "G";
+		if (size >= 1e6) return (value / 1e6).toFixed(1) + "M";
+		if (size >= 1e3) return (value / 1e3).toFixed(1) + "k";
+		return value.toFixed(size < 10 ? 2 : 0);
+	}
+
+	Dexc.nav();
+	Dexc.on("perf", () => {
+		if (scheduled) return;
+		scheduled = true;
+		setTimeout(() => { scheduled = false; load(); }, 2000);
+	});
+	window.addEventListener("resize", draw);
+	document.getElementById("summary-metric").addEventListener("change", event => {
+		event.target.dataset.chosen = "yes";
+		summary();
+	});
+	load();
+</script>
+</body>
+</html>

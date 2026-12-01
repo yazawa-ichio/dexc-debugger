@@ -12,6 +12,9 @@ Unity向けのデバッグツールです。Command（デバッグ処理の実�
 - [Panel](panel.md): projectが組み立てるメニューのページ
 - [Boot](boot.md): 起動時の設定メニューと保存先
 - [Remote](remote.md): Unity CLIからの操作
+- [Autopilot](autopilot.md): PlayerでのC#の実行とBot
+- [Telemetry](telemetry.md): Metrics、Logs、Tracesの記録、キャプチャ、関数の計測、データの受け渡し
+- [QAと性能計測](qa.md): 注釈、ロード、場所、不具合の記録と確認、予算、地図
 - [サンプル](sample.md): Stealth Stage Demo の読み方
 
 ## 5分で動かす

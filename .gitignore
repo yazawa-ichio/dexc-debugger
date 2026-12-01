@@ -7,6 +7,17 @@ UserSettings/
 *.sln
 *.slnx
 *.csproj
+!Autopilot/Tools~/**/*.csproj
+!Aging/Tools~/**/*.csproj
+Aging/Tools~/**/bin/
+Aging/Tools~/**/obj/
+!Assets/Samples/StealthStageDemo/Bot~/**/*.csproj
+!Telemetry/Tools~/**/*.csproj
+Telemetry/Tools~/**/bin/
+Telemetry/Tools~/**/obj/
+# The logs messages of opentelemetry-proto, which the Logs/ above would take for Unity logs.
+!Telemetry/Tools~/proto/opentelemetry/proto/logs/
+!Telemetry/Tools~/proto/opentelemetry/proto/collector/logs/
 /obj/
 
 # IDE

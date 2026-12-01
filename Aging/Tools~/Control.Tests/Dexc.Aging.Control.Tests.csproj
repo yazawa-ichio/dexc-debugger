@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>Dexc.Aging.Control.Tests</AssemblyName>
+    <RootNamespace>Dexc.Aging.Control.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <RoslynDirectory>$(MSBuildToolsPath)\Roslyn\bincore\</RoslynDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Control\Dexc.Aging.Control.csproj" />
+    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(RoslynDirectory)Microsoft.CodeAnalysis.dll</HintPath></Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(RoslynDirectory)Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

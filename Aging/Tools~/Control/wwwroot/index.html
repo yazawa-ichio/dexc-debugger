@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dexc Aging</title>
+<style>
+:root { --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --dim: #5b6676; --line: #d9dee6; --ok: #1f7a4d; --warn: #9a6200; --bad: #b3261e; --accent: #2456c4; }
+@media (prefers-color-scheme: dark) { :root { --bg: #14171c; --panel: #1c2128; --ink: #e6e9ee; --dim: #9aa5b4; --line: #2e3640; --ok: #5fc08f; --warn: #e0b060; --bad: #f08a80; --accent: #8ab0ff; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, sans-serif; }
+header { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; }
+main { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; padding: 12px 16px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+section.wide { grid-column: 1 / -1; }
+h2 { font-size: 13px; margin: 0 0 8px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+th { color: var(--dim); font-weight: 500; }
+.scroll { max-height: 320px; overflow: auto; }
+.tag { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); font-size: 12px; }
+.ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .dim { color: var(--dim); }
+button { font: inherit; padding: 2px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--accent); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+input[type=text] { font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); width: 100%; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0; }
+code { font: 12px/1.4 ui-monospace, Consolas, monospace; }
+.halt { background: var(--bad); color: #fff; padding: 8px 16px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header><h1>Dexc Aging</h1><span id="build" class="dim"></span><span id="status"></span></header>
+<div id="halt" class="halt" hidden></div>
+<main>
+<section><h2>Mission and policy</h2><div id="mission"></div></section>
+<section><h2>Now</h2><div id="now"></div><div class="row" id="controls"></div></section>
+<section><h2>Questions waiting for a person</h2><div id="inquiries"></div></section>
+<section><h2>Questions waiting for the light agent</h2><div id="light"></div></section>
+<section><h2>Goals and results</h2><div class="scroll" id="results"></div></section>
+<section><h2>Flows: last results</h2><div id="flows"></div></section>
+<section><h2>Requests</h2><div class="scroll" id="requests"></div><div class="row"><input type="text" id="requestText" placeholder="Ask the lead agent for something"><button id="requestSend">Send</button></div></section>
+<section><h2>Waiting for approval, and adopted without one</h2><div class="scroll" id="approvals"></div></section>
+<section><h2>Defect candidates</h2><div class="scroll" id="candidates"></div></section>
+<section><h2>Transitions and what was explored</h2><div class="scroll" id="transitions"></div></section>
+<section><h2>Notices</h2><div class="scroll" id="notices"></div></section>
+<section class="wide"><h2>Record</h2><div class="scroll" id="records"></div></section>
+</main>
+<script>
+const token = new URLSearchParams(location.search).get('token') || '';
+const headers = { 'X-Dexc-Aging-Token': token, 'Content-Type': 'application/json' };
+const $ = id => document.getElementById(id);
+
+// Everything shown comes from the game or from agents: it is put in as text, never as markup.
+function el(tag, text, cls) { const node = document.createElement(tag); if (text != null) node.textContent = String(text); if (cls) node.className = cls; return node; }
+function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
+function table(columns, rows) {
+  const t = el('table'); const head = el('tr'); columns.forEach(c => head.appendChild(el('th', c))); t.appendChild(head);
+  rows.forEach(cells => { const tr = el('tr'); cells.forEach(c => { const td = el('td'); if (c instanceof Node) td.appendChild(c); else td.textContent = c == null ? '' : String(c); tr.appendChild(td); }); t.appendChild(tr); });
+  return t;
+}
+function button(label, action) { const b = el('button', label); b.addEventListener('click', action); return b; }
+async function post(path, body) { const reply = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) }); refresh(); return reply.json(); }
+const categoryClass = { 'achieved': 'ok', 'not-achieved': 'warn', 'held': 'warn', 'unverified': 'warn', 'undetermined': 'bad', 'definition-or-environment': 'bad', 'product-defect': 'bad' };
+
+function render(view) {
+  $('build').textContent = view.build;
+  const state = view.state || {};
+  $('status').textContent = state.ok ? 'answering' : 'no answer from the game';
+  $('status').className = state.ok ? 'ok' : 'bad';
+  $('halt').hidden = !view.halted; $('halt').textContent = view.halted ? 'Stopped: ' + view.halted : '';
+
+  const mission = clear($('mission'));
+  const definition = (view.definitions || []).find(d => d.name === view.mission && d.kind === 'Mission');
+  mission.appendChild(el('div', (view.mission || 'no mission set') + (definition ? '  (' + definition.type + ')' : '')));
+  const progress = view.progress || {};
+  if (definition) mission.appendChild(table(['#', 'Strategy', 'Policy', 'Needs', 'State', ''], (definition.entries || []).map((entry, index) => {
+    const held = (progress.held || []).includes(index), done = (progress.done || []).includes(index), running = view.running && view.running.index === index;
+    return [index, entry.strategy, entry.policy, entry.requirement, running ? 'running' : held ? 'on hold' : done ? 'done this round' : 'to run',
+      button(held ? 'Resume' : 'Hold', () => post('/api/aging/directive', { action: held ? 'unhold' : 'hold', index }))];
+  })));
+  mission.appendChild(el('div', 'Round ' + (progress.round || 0), 'dim'));
+  const last = state.last;
+  if (last && last.unused && last.unused.length) mission.appendChild(el('div', 'Parameters never read in the last run: ' + last.unused.join(', '), 'warn'));
+
+  const now = clear($('now'));
+  now.appendChild(table(['', ''], [
+    ['Scene taking input', (state.scene || '-') + '  [' + (state.status || '') + ']'], ['Active scenes', (state.active || []).join(', ')],
+    ['Control', state.owner], ['Flows', (state.flows || []).join(' > ') || '-'], ['Operation', state.operation || '-'],
+    ['Goal', state.goal ? state.goal.strategy + ' / ' + state.goal.policy + '  ' + state.goal.seconds + ' s, progress ' + state.goal.progress : '-'],
+    ['Can be done here', (state.key || '').split('>').slice(1).join(', ')],
+    ['Question open', state.inquiry ? state.inquiry.type + ' #' + state.inquiry.id + ': ' + state.inquiry.question : '-'],
+  ]));
+  if (state.goal && state.goal.rules) now.appendChild(table(['Strategy row', 'Holds', 'Picks'], state.goal.rules.map(rule => [rule.condition || '(always)', rule.holds == null ? '?' : rule.holds ? 'yes' : 'no', rule.picks])));
+  const controls = clear($('controls'));
+  [['Pause', 'pause'], ['Resume', 'resume'], ['Take control', 'take'], ['Give back', 'return'], ['Stop goal', 'stop'], ['Screenshot', 'shot'], ['Shortcuts off', 'shortcuts-off'], ['Shortcuts on', 'shortcuts-on']]
+    .forEach(([label, action]) => controls.appendChild(button(label, () => post('/api/aging/directive', { action }))));
+  if (view.halted) controls.appendChild(button('Go on', () => post('/api/aging/directive', { action: 'continue' })));
+
+  const inquiries = clear($('inquiries'));
+  (view.inquiries || []).forEach(inquiry => {
+    inquiries.appendChild(el('div', '#' + inquiry.id + ' ' + inquiry.question));
+    if (inquiry.reason) inquiries.appendChild(el('div', inquiry.reason, 'dim'));
+    const row = el('div', null, 'row');
+    (inquiry.options || []).forEach((option, index) => row.appendChild(button(option, () => post('/api/aging/answer', { id: inquiry.id, answer: String(index) }))));
+    inquiries.appendChild(row);
+  });
+  if (!(view.inquiries || []).length) inquiries.appendChild(el('div', 'None.', 'dim'));
+
+  const light = clear($('light'));
+  (view.light || []).forEach(question => light.appendChild(el('div', question.id + ' ' + (question.question || 'Does the screen agree with what was read?'))));
+  if (!(view.light || []).length) light.appendChild(el('div', view.light ? 'None.' : 'No session is waited for (light.mode).', 'dim'));
+
+  clear($('results')).appendChild(table(['When', 'Strategy', 'Policy', 'Seed', 'Result', 'Notes'], (view.results || []).slice().reverse().map(result => [
+    (result.at || '').slice(11, 19), result.strategy, result.policy, result.seed, el('span', result.category, 'tag ' + (categoryClass[result.category] || '')),
+    [result.goal && result.goal.end, result.shortcut ? 'shortcut' : '', result.snippet ? 'snippet' : '', result.unapprovedCriteria ? 'unapproved criteria' : '',
+      ...(result.means ? result.means.faults : []), ...(result.product ? result.product.candidates : [])].filter(Boolean).join(', '),
+  ])));
+
+  const ends = {};
+  (view.records || []).filter(r => r.kind === 'flow' && r.phase === 'end').forEach(r => { (ends[r.name] = ends[r.name] || {})[r.result] = ((ends[r.name] || {})[r.result] || 0) + 1; });
+  clear($('flows')).appendChild(table(['Flow', 'Success', 'Not reached', 'Blocked', 'Undecided'], Object.keys(ends).map(name => [name, ends[name].Success || 0, ends[name].NotReached || 0, ends[name].Blocked || 0, ends[name].Indeterminate || 0])));
+
+  clear($('requests')).appendChild(table(['Id', 'From', 'For', 'State', 'Tries', 'Changes'], (view.requests || []).slice().reverse().map(request => [
+    request.id, request.item + (request.count > 1 ? ' x' + request.count : ''), request.role, request.state, request.retries, (request.changed || []).join(', ') || (request.allowed || []).join(', '),
+  ])));
+
+  const approvals = clear($('approvals'));
+  (view.requests || []).filter(r => r.state === 'waiting-approval').forEach(request => {
+    const row = el('div', null, 'row'); row.appendChild(el('span', request.id + ': ' + (request.changed || []).join(', ')));
+    row.appendChild(button('Approve', () => post('/api/aging/approve', { id: request.id, approve: true })));
+    row.appendChild(button('Turn down', () => post('/api/aging/approve', { id: request.id, approve: false })));
+    approvals.appendChild(row);
+  });
+  (view.waitingApproval || []).forEach(path => { const row = el('div', null, 'row'); row.appendChild(el('code', path)); row.appendChild(button('Approve', () => post('/api/aging/approve', { path }))); approvals.appendChild(row); });
+  approvals.appendChild(table(['When', 'Request', 'Definitions', 'Without a person'], (view.adoptions || []).slice().reverse().map(a => [(a.at || '').slice(11, 19), a.id, (a.definitions || []).join(', '), a.automatic ? 'yes' : 'no'])));
+
+  clear($('candidates')).appendChild(table(['When', 'Item', 'Where', ''], (view.candidates || []).map((candidate, index) => [
+    (candidate.at || '').slice(11, 19), candidate.item, (candidate.evidence && (candidate.evidence.scene || candidate.evidence.flow)) || '',
+    button('Defect', () => post('/api/aging/certify', { candidate: index, state: 'product-defect' })),
+  ]).reverse()));
+
+  const transitions = view.transitions || [];
+  const scenes = new Set(); transitions.forEach(t => { if (t.sceneBefore) scenes.add(t.sceneBefore); if (t.sceneAfter) scenes.add(t.sceneAfter); });
+  const all = (view.definitions || []).filter(d => d.kind === 'Scene' || d.kind === 'UIScene').map(d => d.name);
+  const box = clear($('transitions'));
+  box.appendChild(el('div', 'Seen: ' + ([...scenes].join(', ') || '-')));
+  box.appendChild(el('div', 'Not reached yet: ' + (all.filter(name => !scenes.has(name)).join(', ') || '-'), 'dim'));
+  box.appendChild(table(['From', 'Operation', 'To', 'Result', 'Times'], transitions.map(t => [t.sceneBefore, t.action, t.sceneAfter, t.result, t.count])));
+
+  clear($('notices')).appendChild(table(['When', ''], (view.notices || []).slice().reverse().map(n => [(n.at || '').slice(11, 19), n.text])));
+  clear($('records')).appendChild(table(['Time', 'Kind', ''], (view.records || []).slice().reverse().map(r => {
+    const rest = Object.assign({}, r); delete rest.seq; delete rest.time; delete rest.frame; delete rest.kind; delete rest.file; delete rest.values; delete rest.elements;
+    return [r.time, r.kind, JSON.stringify(rest)];
+  })));
+}
+
+async function refresh() {
+  try { const reply = await fetch('/api/aging/view', { headers }); if (reply.ok) render(await reply.json()); else { $('status').textContent = 'the credential was not accepted'; $('status').className = 'bad'; } }
+  catch (error) { $('status').textContent = 'the control side does not answer'; $('status').className = 'bad'; }
+}
+$('requestSend').addEventListener('click', () => { const text = $('requestText').value.trim(); if (text) { post('/api/aging/request', { text }); $('requestText').value = ''; } });
+refresh(); setInterval(refresh, 1500);
+</script>
+</body>
+</html>

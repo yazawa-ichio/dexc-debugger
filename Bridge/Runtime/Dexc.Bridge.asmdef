@@ -1,0 +1,32 @@
+{
+  "name": "Dexc.Bridge",
+  "rootNamespace": "Dexc.Bridge",
+  "references": [
+    "Dexc.Runtime",
+    "Dexc.Telemetry",
+    "Dexc.QA"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "DEXC_DEBUGGER",
+    "!DISABLE_DEXC_DEBUGGER"
+  ],
+  "versionDefines": [
+    {
+      "name": "jp.yazawa-ichio.dexc-telemetry",
+      "expression": "",
+      "define": "DEXC_BRIDGE_HAS_TELEMETRY"
+    },
+    {
+      "name": "jp.yazawa-ichio.dexc-qa",
+      "expression": "",
+      "define": "DEXC_BRIDGE_HAS_QA"
+    }
+  ],
+  "noEngineReferences": false
+}

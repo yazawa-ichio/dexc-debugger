@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>Dexc.Autopilot.Dashboard</AssemblyName>
+    <RootNamespace>Dexc.Autopilot.Dashboard</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Compiler\Dexc.Autopilot.Compiler.csproj" />
+    <InternalsVisibleTo Include="Dexc.Autopilot.Dashboard.Tests" />
+    <InternalsVisibleTo Include="Dexc.Aging.Control" />
+    <InternalsVisibleTo Include="Dexc.Aging.Control.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The .proto of the version Dexc Telemetry follows, read the same way as its CLI. -->
+    <Protobuf Include="..\..\..\Telemetry\Tools~\proto\**\*.proto" ProtoRoot="..\..\..\Telemetry\Tools~\proto" GrpcServices="None" />
+    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
+    <PackageReference Include="Grpc.Tools" Version="2.85.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
