@@ -560,6 +560,67 @@ namespace DexcDebugger.Tests.Navigation
 			Assert.AreEqual(Vector3.zero, right.Direction);
 		}
 
+		[Test]
+		public void WalkCheck_PutsTheWalkAndTheTimesTogether()
+		{
+			var check = new WalkCheck(0.1f);
+			var way = new List<Vector3> { new Vector3(0f, 0f, 0f), new Vector3(10f, 0f, 0f) };
+			// The walk at 5 m/s is at x = 5 after a second. The place is dangerous around that moment only.
+			var danger = new DangerAt { Place = new Vector3(5f, 0f, 0f), From = 0.8f, To = 1.2f };
+
+			Assert.IsFalse(check.IsClear(way, 5f, 0f, danger));
+			Assert.IsTrue(check.IsClear(way, 5f, 0.5f, danger), "Begun half a second later, the walk passes after the danger.");
+			Assert.IsTrue(check.IsClear(way, 10f, 0f, danger), "At twice the speed, the walk passes before the danger.");
+			danger.Place = Vector3.zero;
+			danger.From = 0.2f;
+			Assert.IsFalse(check.IsClear(way, 5f, 0.5f, danger), "The wait at the first point is part of the walk.");
+		}
+
+		[Test]
+		public void SafePlaces_KeepsWhatIsNeverInDanger_AndGivesTheNearestThatCanBeWalkedToInTime()
+		{
+			var map = Collect(new Bounds(s_Origin + new Vector3(4f, 1f, 2f), new Vector3(8f, 2f, 4f)));
+			var from = s_Origin + new Vector3(1.25f, 1.25f, 1.25f);
+			var places = new SafePlaces(map);
+			// West of x = 3 danger comes after half a second, and between 3 and 5 after two seconds: only east of 5 is safe.
+			var danger = new DangerWestOf { Origin = s_Origin };
+
+			places.List(from, 8f);
+			places.Judge(danger, 10f, 3);
+			Assert.IsFalse(places.IsJudged, "Only as many places as asked for are judged in a call.");
+			places.Judge(danger, 10f, 1000);
+			Assert.IsTrue(places.IsJudged);
+			Assert.Greater(places.Count, 0);
+
+			Assert.IsTrue(places.Nearest(from, 20f, 0.1f, danger, 12, out var place));
+			Assert.Greater(place.x, s_Origin.x + 5f);
+			Assert.Less(place.x, s_Origin.x + 6f, "The nearest safe place is just past the line.");
+			Assert.IsFalse(places.Nearest(from, 1f, 0.1f, danger, 12, out _), "At a slow pace, danger comes before the walk is out of it.");
+		}
+
+		sealed class DangerWestOf : ITimedDanger
+		{
+			public Vector3 Origin;
+
+			public bool IsDangerous(Vector3 point, float seconds)
+			{
+				var x = point.x - Origin.x;
+				return (x < 3f && seconds >= 0.5f) || (x < 5f && seconds >= 2f);
+			}
+		}
+
+		sealed class DangerAt : ITimedDanger
+		{
+			public Vector3 Place;
+			public float From;
+			public float To;
+
+			public bool IsDangerous(Vector3 point, float seconds)
+			{
+				return (point - Place).magnitude < 0.6f && seconds >= From && seconds <= To;
+			}
+		}
+
 		// Keeps a route in the layer of cells the test starts in, so that it cannot go over a wall.
 		sealed class OneLayerSurveyor : VoxelSurveyor
 		{

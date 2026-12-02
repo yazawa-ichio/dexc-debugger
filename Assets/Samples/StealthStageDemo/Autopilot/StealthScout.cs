@@ -57,19 +57,17 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 	/// <summary>
 	/// Where the guards will be and what they will see, for some seconds from now. A guard walks its round at a steady
 	/// pace and looks where it walks, so this is worked out from the game's own values: the round, the pace, the angle
-	/// and the distance of its sight. It looks a little further and wider than the game does.
+	/// and the distance of its sight. Dexc Navigation asks it, as a danger in time, about the points of a walk.
 	/// </summary>
 	public sealed class StealthWatch
 	{
 		/// <summary>How far ahead it looks. Longer than a guard takes for its round, so a place unseen for this long is never seen.</summary>
 		public const float Horizon = 10f;
 
-		private const float StepSeconds = 0.05f;
+		/// <summary>How far apart in time the moments are that it knows the guards at.</summary>
+		public const float StepSeconds = 0.05f;
+
 		private const int Steps = 200;
-		private const float CautiousDistance = 0.7f;
-		private const float CautiousAngle = 10f;
-		private const float CloseDistance = 0.25f;
-		private const float CloseAngle = 3f;
 		private const float EyeHeight = 0.45f;
 
 		private readonly RaycastHit[] m_Hits = new RaycastHit[8];
@@ -78,12 +76,25 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 		private int m_Guards;
 		private float m_Distance;
 		private float m_HalfAngle;
-		private float m_ExtraDistance = CautiousDistance;
-		private float m_ExtraAngle = CautiousAngle;
+		private float m_Height;
+
+		public StealthWatch()
+		{
+			Cautious = new Sight(this, 0.7f, 10f);
+			Close = new Sight(this, 0.25f, 3f);
+		}
+
+		/// <summary>The guards taken to see further and wider than they do, by enough to begin a walk on.</summary>
+		public ITimedDanger Cautious { get; }
+
+		/// <summary>The guards taken to see only a little further than they do, for a walk that is under way and should not be given up over nothing.</summary>
+		public ITimedDanger Close { get; }
 
 		/// <summary>Works out the guards' rounds from where they are now.</summary>
-		public void Predict(StealthStageDemoController game)
+		/// <param name="height">The height of the player's middle. The points of a way lie at the feet.</param>
+		public void Predict(StealthStageDemoController game, float height)
 		{
+			m_Height = height;
 			m_Guards = game.Guards.Count;
 			m_Distance = game.DetectionDistance;
 			m_HalfAngle = game.FieldOfView * 0.5f;
@@ -127,72 +138,30 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 			}
 		}
 
-		/// <summary>How many seconds from now the place is first seen, or infinity when it is not seen at all.</summary>
-		/// <param name="centre">Where the middle of the player would be.</param>
-		public float SeenAfter(Vector3 centre)
+		/// <summary>How many seconds from now the place is first seen, judged with care, or infinity when it is not seen at all.</summary>
+		public float SeenAfter(Vector3 point)
 		{
 			for (var step = 0; step < Steps; step++)
 			{
-				if (IsSeen(step, centre))
+				if (Cautious.IsDangerous(point, step * StepSeconds))
 					return step * StepSeconds;
 			}
 
 			return float.PositiveInfinity;
 		}
 
-		/// <summary>Whether a walk along the points, begun after the delay, is seen at no moment. A walk longer than the horizon is not clear.</summary>
-		/// <param name="closely">
-		/// How much further and wider than the game the guards are taken to see. Not closely: by enough to begin a walk
-		/// on. Closely: by little, for a walk that is under way and should not be given up over nothing.
-		/// </param>
-		public bool IsWalkClear(List<Vector3> points, float height, float speed, float delay, bool closely)
+		private bool IsSeen(int step, Vector3 point, float extraDistance, float extraAngle)
 		{
-			m_ExtraDistance = closely ? CloseDistance : CautiousDistance;
-			m_ExtraAngle = closely ? CloseAngle : CautiousAngle;
-			var isClear = IsWalkUnseen(points, height, speed, delay);
-			m_ExtraDistance = CautiousDistance;
-			m_ExtraAngle = CautiousAngle;
-			return isClear;
-		}
-
-		private bool IsWalkUnseen(List<Vector3> points, float height, float speed, float delay)
-		{
-			var step = Mathf.RoundToInt(delay / StepSeconds);
-			for (var early = 0; early < step; early++)
-			{
-				if (IsSeen(early, At(points[0], height)))
-					return false;
-			}
-
-			var pace = speed * StepSeconds;
-			for (var index = 1; index < points.Count; index++)
-			{
-				var from = At(points[index - 1], height);
-				var to = At(points[index], height);
-				var length = (to - from).magnitude;
-				for (var done = 0f; done < length; done += pace, step++)
-				{
-					if (step >= Steps || IsSeen(step, Vector3.Lerp(from, to, done / length)))
-						return false;
-				}
-			}
-
-			return step < Steps && !IsSeen(step, At(points[points.Count - 1], height));
-		}
-
-		private static Vector3 At(Vector3 point, float height) => new Vector3(point.x, height, point.z);
-
-		private bool IsSeen(int step, Vector3 centre)
-		{
+			var centre = new Vector3(point.x, m_Height, point.z);
 			for (var guard = 0; guard < m_Guards; guard++)
 			{
 				var position = m_Positions[guard * Steps + step];
 				var offset = centre - position;
 				offset.y = 0f;
-				var distance = m_Distance + m_ExtraDistance;
+				var distance = m_Distance + extraDistance;
 				if (offset.sqrMagnitude > distance * distance)
 					continue;
-				if (offset.sqrMagnitude > 0.0001f && Vector3.Angle(m_Forwards[guard * Steps + step], offset) > m_HalfAngle + m_ExtraAngle)
+				if (offset.sqrMagnitude > 0.0001f && Vector3.Angle(m_Forwards[guard * Steps + step], offset) > m_HalfAngle + extraAngle)
 					continue;
 				if (!IsHidden(position + Vector3.up * EyeHeight, centre + Vector3.up * EyeHeight))
 					return true;
@@ -214,12 +183,33 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 
 			return false;
 		}
+
+		/// <summary>The guards' sight with a margin, as a danger in time. Past what the watch looks ahead, every place is dangerous.</summary>
+		private sealed class Sight : ITimedDanger
+		{
+			private readonly StealthWatch m_Watch;
+			private readonly float m_ExtraDistance;
+			private readonly float m_ExtraAngle;
+
+			public Sight(StealthWatch watch, float extraDistance, float extraAngle)
+			{
+				m_Watch = watch;
+				m_ExtraDistance = extraDistance;
+				m_ExtraAngle = extraAngle;
+			}
+
+			public bool IsDangerous(Vector3 point, float seconds)
+			{
+				var step = Mathf.RoundToInt(seconds / StepSeconds);
+				return step >= Steps || m_Watch.IsSeen(step, point, m_ExtraDistance, m_ExtraAngle);
+			}
+		}
 	}
 
 	/// <summary>
 	/// What the autopilot knows about the stage it is in: where the player can walk, the way to a place, what the guards
 	/// will see, and where to hide. Parts of Dexc Tactics read it as facts and ask it for the way. It decides nothing
-	/// about what to do.
+	/// about what to do. A fact is worked out when it is asked for, once a frame.
 	/// </summary>
 	public sealed class StealthScout
 	{
@@ -231,10 +221,9 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 		private readonly NavigationSettings m_Settings = new NavigationSettings { CollectRange = 20f, CollectHeight = 2f, FrameMilliseconds = 8.0 };
 		private readonly MoveAbility m_Ability = new MoveAbility { Radius = 0.42f, Height = 2f };
 		private readonly StealthWatch m_Watch = new StealthWatch();
+		private readonly WalkCheck m_Check = new WalkCheck(StealthWatch.StepSeconds);
 		private readonly WorkBudget m_Whole = new WorkBudget(double.PositiveInfinity);
-		private readonly List<Vector3> m_Candidates = new List<Vector3>();
-		private readonly List<Vector3> m_Covers = new List<Vector3>();
-		private readonly List<Vector3> m_Nearest = new List<Vector3>();
+		private readonly System.Diagnostics.Stopwatch m_Clock = new System.Diagnostics.Stopwatch();
 
 		private StealthStageDemoController m_Game;
 		private Transform m_Player;
@@ -243,97 +232,101 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 		private VoxelPathfinder m_Finder;
 		private Navigator m_Navigator;
 		private NearMover m_Mover;
+		private SafePlaces m_Places;
 		private bool m_IsReady;
-		private int m_Judged;
+		private bool m_CanJudge;
+		private bool? m_WayIsClear;
+		private bool? m_WayIsWatched;
+		private bool? m_WillBeSeenHere;
+		private bool m_CoverIsJudged;
+		private bool m_HasCover;
 		private bool m_HasDestination;
 		private Vector3 m_Destination;
 		private Vector3 m_Feet;
-		private float m_Height;
 		private float m_BuiltAt;
+		private double m_Longest;
 
 		/// <summary>Whether the walk from here to the exit is seen by no guard, begun now or a moment later, with the guards taken to see further than they do.</summary>
-		public bool WayIsClear { get; private set; }
+		public bool WayIsClear
+		{
+			get
+			{
+				if (!m_CanJudge)
+					return false;
+				m_Clock.Start();
+				// Between deciding and the stick moving some time passes, so a walk to begin must also be clear a little later.
+				if (m_WayIsClear == null)
+					m_WayIsClear = Find(Exit) && CanBeBegun(m_Finder.Result.Points);
+				m_Clock.Stop();
+				return m_WayIsClear.Value;
+			}
+		}
 
-		/// <summary>Whether a guard sees the walk from here to the exit, going on now. Also while the stage is not known yet.</summary>
-		public bool WayIsWatched { get; private set; }
+		/// <summary>Whether a guard sees the walk from here to the exit, going on now. Also true while the stage is not known yet.</summary>
+		public bool WayIsWatched
+		{
+			get
+			{
+				if (!m_CanJudge)
+					return true;
+				m_Clock.Start();
+				if (m_WayIsWatched == null)
+					m_WayIsWatched = !Find(Exit) || !IsUnseen(m_Finder.Result.Points, 0f, m_Watch.Close);
+				m_Clock.Stop();
+				return m_WayIsWatched.Value;
+			}
+		}
 
 		/// <summary>Whether a guard will see this place within the time the scout looks ahead.</summary>
-		public bool WillBeSeenHere { get; private set; }
+		public bool WillBeSeenHere
+		{
+			get
+			{
+				m_Clock.Start();
+				var will = IsSeenHere();
+				m_Clock.Stop();
+				return will;
+			}
+		}
 
 		/// <summary>Whether there is a place no guard ever sees that can be walked to unseen from here.</summary>
-		public bool HasCover { get; private set; }
+		public bool HasCover
+		{
+			get
+			{
+				m_Clock.Start();
+				JudgeCover();
+				m_Clock.Stop();
+				return m_HasCover;
+			}
+		}
 
 		public Vector3 Cover { get; private set; }
 
 		public Vector3 Exit { get; private set; }
 
 		/// <summary>How many places no guard ever sees were found in this stage.</summary>
-		public int CoverCount => m_Covers.Count;
+		public int CoverCount => m_Places != null ? m_Places.Count : 0;
 
-		/// <summary>How long the longest update took, in milliseconds.</summary>
-		public double LongestMilliseconds { get; private set; }
+		/// <summary>How long the scout worked in the frame it worked longest in, in milliseconds.</summary>
+		public double LongestMilliseconds => System.Math.Max(m_Longest, m_Clock.Elapsed.TotalMilliseconds);
 
 		/// <summary>How long after the stage was built the scout knew it, in seconds of the game.</summary>
 		public float ReadySeconds { get; private set; }
 
 		/// <summary>The state of the scout in a line, for a report.</summary>
 		public string Describe() =>
-			"ready=" + m_IsReady + " mapIdle=" + (m_Map != null && m_Map.IsIdle) + " candidates=" + m_Candidates.Count + " judged=" + m_Judged + " covers=" + m_Covers.Count
+			"ready=" + m_IsReady + " mapIdle=" + (m_Map != null && m_Map.IsIdle) + " judged=" + (m_Places != null && m_Places.IsJudged) + " covers=" + CoverCount
 			+ " way=" + (m_Finder != null ? m_Finder.Result.Status + "/" + m_Finder.Result.Points.Count : "none") + " clear=" + WayIsClear + " watched=" + WayIsWatched + " seenHere=" + WillBeSeenHere
 			+ " hasCover=" + HasCover + " navigator=" + (m_Navigator != null ? m_Navigator.State.ToString() : "none") + " feet=" + m_Feet;
 
 		/// <summary>Looks at the stage as it is this frame.</summary>
 		public void Observe(StealthStageDemoController game)
 		{
-			var watch = System.Diagnostics.Stopwatch.StartNew();
-			m_Game = game;
-			WayIsClear = false;
-			WayIsWatched = true;
-			WillBeSeenHere = false;
-			if (game.PlayerTransform != m_Player)
-			{
-				// The stage was built again. What it replaced is gone only after this frame.
-				m_Player = game.PlayerTransform;
-				m_BuildFrame = Time.frameCount + 1;
-				m_Map = null;
-				HasCover = false;
-			}
-
-			if (m_Map == null)
-			{
-				if (Time.frameCount < m_BuildFrame)
-					return;
-				Build();
-			}
-
-			var centre = game.PlayerPosition;
-			m_Height = centre.y;
-			m_Feet = centre + Vector3.down * (m_Ability.Height * 0.5f - FeetAbove);
-			Exit = new Vector3(game.ExitPosition.x, m_Feet.y, game.ExitPosition.z);
-			m_Navigator.Update(m_Feet);
-			if (game.State != StealthStageState.Running)
-				return;
-			if (!m_IsReady)
-			{
-				if (!m_Map.IsIdle)
-					return;
-				m_IsReady = true;
-				ReadySeconds = Time.time - m_BuiltAt;
-				ListCandidates();
-			}
-
-			m_Watch.Predict(game);
-			JudgeCandidates();
-			WillBeSeenHere = m_Watch.SeenAfter(centre) < StealthWatch.Horizon;
-			var found = Find(Exit);
-			// Between deciding and the stick moving some time passes, so a walk to begin must also be clear a little later.
-			WayIsClear = found && IsUnseen(0f, false) && IsUnseen(StartDelay, false);
-			WayIsWatched = !found || !IsUnseen(0f, true);
-			if (!WillBeSeenHere)
-				HasCover = false;
-			else if (!HasCover || !Find(Cover) || !IsUnseen(0f, true))
-				ChooseCover();
-			LongestMilliseconds = System.Math.Max(LongestMilliseconds, watch.Elapsed.TotalMilliseconds);
+			m_Longest = LongestMilliseconds;
+			m_Clock.Restart();
+			Look(game);
+			m_Clock.Stop();
 		}
 
 		/// <summary>The point to head for now on the way to a place. It is the place where the player stands while the way is worked out.</summary>
@@ -369,6 +362,50 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 			return new Vector2(direction.x, direction.z);
 		}
 
+		private void Look(StealthStageDemoController game)
+		{
+			m_Game = game;
+			m_CanJudge = false;
+			m_WayIsClear = null;
+			m_WayIsWatched = null;
+			m_WillBeSeenHere = null;
+			m_CoverIsJudged = false;
+			if (game.PlayerTransform != m_Player)
+			{
+				// The stage was built again. What it replaced is gone only after this frame.
+				m_Player = game.PlayerTransform;
+				m_BuildFrame = Time.frameCount + 1;
+				m_Map = null;
+				m_HasCover = false;
+			}
+
+			if (m_Map == null)
+			{
+				if (Time.frameCount < m_BuildFrame)
+					return;
+				Build();
+			}
+
+			var centre = game.PlayerPosition;
+			m_Feet = centre + Vector3.down * (m_Ability.Height * 0.5f - FeetAbove);
+			Exit = new Vector3(game.ExitPosition.x, m_Feet.y, game.ExitPosition.z);
+			m_Navigator.Update(m_Feet);
+			if (game.State != StealthStageState.Running)
+				return;
+			if (!m_IsReady)
+			{
+				if (!m_Map.IsIdle)
+					return;
+				m_IsReady = true;
+				ReadySeconds = Time.time - m_BuiltAt;
+				m_Places.List(m_Feet, m_Settings.CollectRange);
+			}
+
+			m_Watch.Predict(game, centre.y);
+			m_Places.Judge(m_Watch.Cautious, StealthWatch.Horizon, CoversAFrame);
+			m_CanJudge = true;
+		}
+
 		private void Build()
 		{
 			Physics.SyncTransforms();
@@ -376,16 +413,39 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 			m_Finder = new VoxelPathfinder(m_Map);
 			m_Navigator = new Navigator(m_Map, m_Settings);
 			m_Mover = new NearMover(m_Ability);
+			m_Places = new SafePlaces(m_Map, StealthWatch.StepSeconds);
 			m_IsReady = false;
 			m_HasDestination = false;
-			m_Candidates.Clear();
-			m_Covers.Clear();
-			m_Judged = 0;
 			m_Feet = m_Game.PlayerPosition + Vector3.down * (m_Ability.Height * 0.5f - FeetAbove);
 			m_BuiltAt = Time.time;
 		}
 
-		/// <summary>Finds the way from here to a place. The questions about a walk that follow are about this way.</summary>
+		private bool IsSeenHere()
+		{
+			if (!m_CanJudge)
+				return false;
+			if (m_WillBeSeenHere == null)
+				m_WillBeSeenHere = m_Watch.SeenAfter(m_Feet) < StealthWatch.Horizon;
+			return m_WillBeSeenHere.Value;
+		}
+
+		/// <summary>Keeps the hidden place it has while the walk there is still unseen, and looks for another when not.</summary>
+		private void JudgeCover()
+		{
+			if (m_CoverIsJudged || !m_CanJudge)
+				return;
+			m_CoverIsJudged = true;
+			if (!IsSeenHere())
+				m_HasCover = false;
+			else if (!m_HasCover || !Find(Cover) || !IsUnseen(m_Finder.Result.Points, 0f, m_Watch.Close))
+			{
+				m_HasCover = m_Places.Nearest(m_Feet, m_Game.PlayerMoveSpeed, StartDelay, m_Watch.Cautious, CoversTried, out var cover);
+				if (m_HasCover)
+					Cover = cover;
+			}
+		}
+
+		/// <summary>Finds the way from here to a place.</summary>
 		private bool Find(Vector3 destination)
 		{
 			m_Finder.Begin(m_Feet, destination);
@@ -393,57 +453,8 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 			return m_Finder.Result.Status == VoxelPathStatus.Found;
 		}
 
-		private bool IsUnseen(float delay, bool closely) => m_Watch.IsWalkClear(m_Finder.Result.Points, m_Height, m_Game.PlayerMoveSpeed, delay, closely);
+		private bool IsUnseen(List<Vector3> way, float delay, ITimedDanger sight) => m_Check.IsClear(way, m_Game.PlayerMoveSpeed, delay, sight);
 
-		/// <summary>Every place a metre apart where the player can stand, around where the stage began.</summary>
-		private void ListCandidates()
-		{
-			var range = Mathf.FloorToInt(m_Settings.CollectRange);
-			for (var x = -range; x <= range; x++)
-			{
-				for (var z = -range; z <= range; z++)
-				{
-					var point = new Vector3(Mathf.Floor(m_Feet.x) + x + 0.25f, m_Feet.y, Mathf.Floor(m_Feet.z) + z + 0.25f);
-					if (m_Map.ValueAt(m_Map.CellAt(point, m_Map.Depth)) == VoxelSurveyor.Passable)
-						m_Candidates.Add(point);
-				}
-			}
-		}
-
-		/// <summary>Goes through some of the places each frame and keeps those no guard sees during a whole round.</summary>
-		private void JudgeCandidates()
-		{
-			for (var count = 0; count < CoversAFrame && m_Judged < m_Candidates.Count; count++, m_Judged++)
-			{
-				var point = m_Candidates[m_Judged];
-				if (float.IsPositiveInfinity(m_Watch.SeenAfter(new Vector3(point.x, m_Height, point.z))))
-					m_Covers.Add(point);
-			}
-		}
-
-		/// <summary>The nearest of the hidden places that can be walked to unseen from here.</summary>
-		private void ChooseCover()
-		{
-			HasCover = false;
-			m_Nearest.Clear();
-			m_Nearest.AddRange(m_Covers);
-			for (var tried = 0; tried < CoversTried && m_Nearest.Count > 0; tried++)
-			{
-				var best = 0;
-				for (var index = 1; index < m_Nearest.Count; index++)
-				{
-					if ((m_Nearest[index] - m_Feet).sqrMagnitude < (m_Nearest[best] - m_Feet).sqrMagnitude)
-						best = index;
-				}
-
-				var cover = m_Nearest[best];
-				m_Nearest.RemoveAt(best);
-				if (!Find(cover) || !IsUnseen(0f, false) || !IsUnseen(StartDelay, false))
-					continue;
-				Cover = cover;
-				HasCover = true;
-				return;
-			}
-		}
+		private bool CanBeBegun(List<Vector3> way) => IsUnseen(way, 0f, m_Watch.Cautious) && IsUnseen(way, StartDelay, m_Watch.Cautious);
 	}
 }
