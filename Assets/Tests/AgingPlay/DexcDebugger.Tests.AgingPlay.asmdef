@@ -3,6 +3,9 @@
   "rootNamespace": "DexcDebugger.Tests.AgingPlay",
   "references": [
     "Dexc.Aging",
+    "Dexc.Navigation",
+    "Dexc.Tactics",
+    "Dexc.Tactics.Aging",
     "Dexc.Autopilot",
     "Dexc.Runtime",
     "DexcDebugger.Samples.StealthStageDemo.Gameplay",

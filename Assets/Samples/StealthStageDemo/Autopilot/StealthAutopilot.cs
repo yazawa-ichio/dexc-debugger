@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Dexc.Aging;
 using Dexc.Autopilot;
+using Dexc.Tactics;
 using UnityEngine;
 
 [assembly: AutopilotKeepAssembly("DexcDebugger.Samples.StealthStageDemo.Gameplay")]
@@ -24,9 +25,50 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 	}
 
 	/// <summary>The game as the definitions of Dexc Aging see it. They read the game through it and change nothing.</summary>
-	public sealed class StealthAgingContext : AgingContext<StealthAgingContext>
+	public sealed class StealthAgingContext : AgingContext<StealthAgingContext>, ITacticsHost<StealthAgingContext>
 	{
+		private TacticsPlan<StealthAgingContext> m_Plan;
+		private TacticsBrain<StealthAgingContext> m_Brain;
+
 		public StealthStageDemoController Game => StealthStageDemoController.Instance;
+
+		/// <summary>What is known about the stage: the facts parts of Dexc Tactics read, and the way to a place.</summary>
+		public StealthScout Scout { get; } = new StealthScout();
+
+		/// <summary>Where the plan wants the stick now. Zero while it wants to stay.</summary>
+		public Vector2 Stick { get; private set; }
+
+		public TacticsBrain<StealthAgingContext> Fight(TacticsPlan<StealthAgingContext> plan)
+		{
+			// Definitions that are loaded again bring a new plan, whose parts are new objects.
+			if (m_Plan != plan)
+			{
+				m_Brain?.Dispose();
+				m_Brain = new TacticsBrain<StealthAgingContext>(plan);
+				m_Plan = plan;
+			}
+
+			return m_Brain;
+		}
+
+		/// <summary>Once a frame, before Dexc Aging looks at the game: the scout looks, the plan decides, and the move becomes a direction.</summary>
+		internal void Advance(float seconds)
+		{
+			Stick = Vector2.zero;
+			// Definitions that hold no plan ask for no brain, and the scout has nothing to look for.
+			if (m_Brain == null)
+				return;
+			Scout.Observe(Game);
+			if (Game.State != StealthStageState.Running)
+			{
+				m_Brain.Release();
+				return;
+			}
+
+			var intent = m_Brain.Decide(this, Game.PlayerPosition, null, seconds);
+			if (intent.HasMove)
+				Stick = Scout.Steer(intent.Move, seconds);
+		}
 	}
 
 	/// <summary>
@@ -41,6 +83,7 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 		private StealthAutopilotGamepad m_Gamepad;
 		private AutopilotRunner<StealthContext> m_Runner;
 		private AutopilotServer m_Server;
+		private readonly StealthAgingContext m_AgingContext = new StealthAgingContext();
 		private AgingRunner<StealthAgingContext> m_Aging;
 		private StealthStageState m_LastState;
 		private int m_StagesCleared;
@@ -65,11 +108,14 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 				m_Aging?.Attach(m_Server);
 		}
 
+		/// <summary>What the autopilot knows about the stage while Dexc Aging plays.</summary>
+		public StealthScout Scout => m_AgingContext.Scout;
+
 		/// <summary>Hands the pad to Dexc Aging. From here no bot runs.</summary>
 		public AgingRunner<StealthAgingContext> StartAging()
 		{
 			if (m_Aging == null)
-				m_Aging = new AgingRunner<StealthAgingContext>(new StealthAgingContext(), m_Gamepad, new ILRuntimeBackend(new AgingILRuntimeSetup<StealthAgingContext>()));
+				m_Aging = new AgingRunner<StealthAgingContext>(m_AgingContext, m_Gamepad, new ILRuntimeBackend(new TacticsAgingILRuntimeSetup<StealthAgingContext>()));
 			return m_Aging;
 		}
 
@@ -114,6 +160,7 @@ namespace DexcDebugger.Samples.StealthStageDemo.Autopilot
 				return;
 			if (m_Aging != null)
 			{
+				m_AgingContext.Advance(Time.deltaTime);
 				m_Aging.Tick();
 				return;
 			}
