@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using Unity.Pipeline.Config;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -21,12 +20,16 @@ namespace DexcDebugger.Verification
 	{
 		const string PipelineSymbol = "ENABLE_RUNTIME_PIPELINE_DEV";
 
+		// Where the Pipeline package keeps its runtime settings. Its own type for them is not public, so the file is
+		// written as the package writes it: the fields by name, as JSON.
+		const string PipelineSettingsPath = "ProjectSettings/Packages/com.unity.pipeline/RuntimePipelineConfig.json";
+
 		public static void BuildRemotePlayer()
 		{
 			var target = NamedBuildTarget.Standalone;
 			// The Pipeline package boots its own driver in a Player from its runtime settings and the symbol. Whatever the
 			// project had is put back afterwards: a build for a check should not leave a game with a port open on it.
-			var settingsBackup = RuntimePipelineConfig.BackUpSettingsFileForTesting();
+			var settingsBackup = File.Exists(PipelineSettingsPath) ? File.ReadAllText(PipelineSettingsPath) : null;
 			var defines = PlayerSettings.GetScriptingDefineSymbols(target);
 			var wasDevelopment = EditorUserBuildSettings.development;
 			const string temporaryScene = "Assets/DexcRemotePlayerTemporary.unity";
@@ -42,10 +45,8 @@ namespace DexcDebugger.Verification
 			{
 				Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath)));
 				Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(reportPath)));
-				var config = ScriptableObject.CreateInstance<RuntimePipelineConfig>();
-				config.autoStart = true;
-				config.port = 0;
-				config.Save();
+				Directory.CreateDirectory(Path.GetDirectoryName(PipelineSettingsPath));
+				File.WriteAllText(PipelineSettingsPath, JsonUtility.ToJson(new PipelineSettings { autoStart = true, port = 0 }, true));
 				PlayerSettings.SetScriptingDefineSymbols(target, defines + ";" + PipelineSymbol);
 				EditorUserBuildSettings.development = true;
 				PlayerSettings.SetScriptingBackend(target, ScriptingImplementation.Mono2x);
@@ -92,10 +93,21 @@ namespace DexcDebugger.Verification
 				AssetDatabase.DeleteAsset(temporaryScene);
 				EditorUserBuildSettings.development = wasDevelopment;
 				PlayerSettings.SetScriptingDefineSymbols(target, defines);
-				RuntimePipelineConfig.RestoreSettingsFileForTesting(settingsBackup);
+				if (settingsBackup != null)
+					File.WriteAllText(PipelineSettingsPath, settingsBackup);
+				else
+					File.Delete(PipelineSettingsPath);
 				File.WriteAllText(reportPath, JsonUtility.ToJson(record, true));
 			}
 			EditorApplication.Exit(record.Succeeded ? 0 : 1);
+		}
+
+		/// <summary>The fields of the package's runtime settings this build sets. The rest keep the package's defaults.</summary>
+		[Serializable]
+		private struct PipelineSettings
+		{
+			public int port;
+			public bool autoStart;
 		}
 
 		[Serializable]

@@ -154,7 +154,12 @@ unity_editor_path() {
 		echo "$UNITY_EDITOR"
 		return 0
 	fi
-	install_directory=$("$unity_cli" editors path "$version" --no-banner --non-interactive)
+	# CLI 1.3 prints a key/value table where older ones printed the path alone. Take the "path" row when there is one.
+	install_directory=$("$unity_cli" editors path "$version" --no-banner --non-interactive | awk -F '\t' '
+		{ sub(/\r$/, "") }
+		$1 == "path" && NF > 1 { found = $2 }
+		{ last = $0 }
+		END { print found != "" ? found : last }')
 	case "$(uname -s)" in
 		Darwin*) echo "$install_directory/Unity.app/Contents/MacOS/Unity" ;;
 		MINGW*|MSYS*|CYGWIN*) echo "$install_directory/Editor/Unity.exe" ;;
