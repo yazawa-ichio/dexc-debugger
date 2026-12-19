@@ -2,6 +2,18 @@
 
 このpackageの変更を記録します。書式は[Keep a Changelog](https://keepachangelog.com/ja/1.1.0/)に、versionは[Semantic Versioning](https://semver.org/lang/ja/)に従います。
 
+## [0.1.0-pre.2] - 2026-12-20
+
+### Changed
+
+- コマンドと設定の一覧の取得で、メモリの確保を減らした。一覧の項目はセッション中に変わらないので、並べ替えた配列を一度だけ作る
+
+### Fixed
+
+- 性能の受け入れテストで、一覧の取得の確保量を常に0と測っていて、上限の検査が効いていなかった
+- 検証用のPlayerのビルドが、`com.unity.pipeline` 1.0.1でコンパイルできなかった。projectの`com.unity.pipeline`は1.0.1に上げた
+- テスト用のスクリプトが、Unity CLI 1.3でEditorの場所を読めなかった
+
 ## [0.1.0-pre.1] - 2026-11-03
 
 最初のプレリリースです。

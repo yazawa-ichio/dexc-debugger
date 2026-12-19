@@ -16,7 +16,7 @@ Unity向けのデバッグツールです。Command（デバッグ処理の実�
 
 ## 5分で動かす
 
-1. Package Managerの`Add package from git URL...`で`https://github.com/yazawa-ichio/dexc-debugger.git?path=Packages/jp.yazawa-ichio.dexc-debugger#v0.1.0-pre.1`を追加します（ほかの方法は[導入と基本設定](setup.md#install)）。
+1. Package Managerの`Add package from git URL...`で`https://github.com/yazawa-ichio/dexc-debugger.git?path=Packages/jp.yazawa-ichio.dexc-debugger#v0.1.0-pre.2`を追加します（ほかの方法は[導入と基本設定](setup.md#install)）。
 2. Project Settings > Player > Other Settings > Scripting Define Symbolsへ`DEXC_DEBUGGER`を追加します。
 3. 次のscriptを置きます。ゲーム開始時にsessionを始め、F1でメニューを開閉します。
 

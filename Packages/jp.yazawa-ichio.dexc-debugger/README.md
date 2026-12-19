@@ -4,7 +4,7 @@ UnityのCommand実行、Setting編集、実行中ObjectのInspector、画面・�
 
 ## 導入
 
-1. Unity Package Managerの「Add package from git URL」へ`https://github.com/yazawa-ichio/dexc-debugger.git?path=Packages/jp.yazawa-ichio.dexc-debugger#v0.1.0-pre.1`を入力します。repositoryをcloneした場合は「Add package from disk」で、このディレクトリの`package.json`を選びます。
+1. Unity Package Managerの「Add package from git URL」へ`https://github.com/yazawa-ichio/dexc-debugger.git?path=Packages/jp.yazawa-ichio.dexc-debugger#v0.1.0-pre.2`を入力します。repositoryをcloneした場合は「Add package from disk」で、このディレクトリの`package.json`を選びます。
 2. Unity 6000.3で使用します。packageに必須の依存はありません。World描画（3D図形）はURP（`com.unity.render-pipelines.universal`）が入っているprojectでだけ有効になるため、使う場合はURPを導入し、Render Pipeline Assetも設定してください。URPがなくてもメニュー・HUD・Setting・Command・Inspector・Boot Menuは使えます。
 3. 利用するbuild targetのScripting Define Symbolsに`DEXC_DEBUGGER`を追加します。packageは自動でsymbolを追加しません。
 4. featureを使う前に、project側から明示的に初期化します。

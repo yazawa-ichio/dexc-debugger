@@ -5,7 +5,7 @@
 Package Managerの`Add package from git URL...`へ次のURLを入力します。`#`の後ろはversionのtagです。
 
 ```
-https://github.com/yazawa-ichio/dexc-debugger.git?path=Packages/jp.yazawa-ichio.dexc-debugger#v0.1.0-pre.1
+https://github.com/yazawa-ichio/dexc-debugger.git?path=Packages/jp.yazawa-ichio.dexc-debugger#v0.1.0-pre.2
 ```
 
 repositoryをcloneして使う場合は、`Add package from disk...`で`Packages/jp.yazawa-ichio.dexc-debugger/package.json`を選びます。`Packages/manifest.json`へローカル依存を書いても追加できます。次の例は、利用projectと同じ階層へ`dexc-debugger`としてcloneした場合です。
